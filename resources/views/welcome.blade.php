@@ -486,6 +486,88 @@
             gap: 25px;
         }
 
+        .best-sellers-section {
+            max-width: 1450px;
+            margin: 0 auto;
+            padding: 20px 2% 55px;
+        }
+
+        .best-sellers-heading {
+            display: flex;
+            justify-content: space-between;
+            align-items: end;
+            gap: 20px;
+            margin-bottom: 25px;
+        }
+
+        .best-sellers-caption {
+            color: #b7b7b7;
+            font-size: 13px;
+            margin-top: 12px;
+        }
+
+        .best-sellers-controls {
+            display: flex;
+            flex-shrink: 0;
+            gap: 10px;
+        }
+
+        .best-sellers-control {
+            display: grid;
+            width: 42px;
+            height: 42px;
+            place-items: center;
+            border: 1px solid #bd984e;
+            border-radius: 50%;
+            background: #1c1c1c;
+            color: #bd984e;
+            font-size: 20px;
+            cursor: pointer;
+        }
+
+        .best-sellers-control:hover:not(:disabled) {
+            background: #bd984e;
+            color: #111111;
+        }
+
+        .best-sellers-control:focus-visible,
+        .best-sellers-track:focus-visible,
+        .best-sellers-track a:focus-visible {
+            outline: 3px solid #ffffff;
+            outline-offset: 3px;
+        }
+
+        .best-sellers-control:disabled {
+            opacity: .4;
+            cursor: not-allowed;
+        }
+
+        .best-sellers-track {
+            display: flex;
+            gap: 25px;
+            overflow-x: auto;
+            padding: 8px 4px 20px;
+            list-style: none;
+            scroll-snap-type: x mandatory;
+            scrollbar-color: #bd984e #1c1c1c;
+            overscroll-behavior-inline: contain;
+        }
+
+        .best-seller-item {
+            flex: 0 0 calc((100% - 75px) / 4);
+            min-width: 230px;
+            scroll-snap-align: start;
+        }
+
+        .best-seller-empty {
+            padding: 30px 20px;
+            border: 1px solid #333333;
+            border-radius: 7px;
+            background: #1c1c1c;
+            color: #b7b7b7;
+            text-align: center;
+        }
+
         .product-card {
             background: #202020;
             border: 1px solid #303030;
@@ -688,6 +770,7 @@
 
         @media (max-width: 1000px) {
             .products-grid { grid-template-columns: repeat(3, 1fr); }
+            .best-seller-item { flex-basis: calc((100% - 50px) / 3); }
             .hero { min-height: 720px; }
             .nav-left, .nav-right { gap: 18px; }
             .hero-nav {
@@ -778,6 +861,11 @@
                 gap: 12px;
             }
 
+            .best-sellers-section { padding: 15px 1% 40px; }
+            .best-sellers-heading { align-items: flex-start; }
+            .best-seller-item { flex-basis: 78%; min-width: 0; }
+            .best-sellers-track { gap: 12px; }
+
             .product-image-wrap { height: 190px; }
             .product-info { padding: 13px; }
             .product-name { font-size: 17px; }
@@ -817,7 +905,13 @@
 
         @media (max-width: 390px) {
             .products-grid { grid-template-columns: 1fr; }
+            .best-seller-item { flex-basis: 88%; }
             .product-image-wrap { height: 260px; }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            html { scroll-behavior: auto; }
+            .best-sellers-track { scroll-behavior: auto; }
         }
     </style>
 </head>
@@ -977,6 +1071,45 @@
         </p>
     </section>
 
+    <section class="best-sellers-section" aria-labelledby="best-sellers-title" aria-roledescription="carrousel">
+        <div class="best-sellers-heading">
+            <div>
+                <div class="section-label">Choisies par nos clients</div>
+                <h2 class="section-title" id="best-sellers-title">Meilleures ventes</h2>
+                <p class="best-sellers-caption">
+                    Classement selon les quantités de produits vendues dans les commandes payées.
+                </p>
+            </div>
+            @if($meilleuresVentes->isNotEmpty())
+                <div class="best-sellers-controls" aria-label="Navigation des meilleures ventes">
+                    <button class="best-sellers-control" type="button" data-carousel-direction="-1"
+                            aria-label="Afficher les produits précédents" aria-controls="best-sellers-track">
+                        <span aria-hidden="true">‹</span>
+                    </button>
+                    <button class="best-sellers-control" type="button" data-carousel-direction="1"
+                            aria-label="Afficher les produits suivants" aria-controls="best-sellers-track">
+                        <span aria-hidden="true">›</span>
+                    </button>
+                </div>
+            @endif
+        </div>
+
+        @if($meilleuresVentes->isNotEmpty())
+            <ol class="best-sellers-track" id="best-sellers-track" tabindex="0"
+                aria-label="Meilleures ventes, faites défiler horizontalement pour parcourir les produits">
+                @foreach($meilleuresVentes as $produit)
+                    <li class="best-seller-item">
+                        @include('partials.product-card', ['produit' => $produit])
+                    </li>
+                @endforeach
+            </ol>
+        @else
+            <p class="best-seller-empty">
+                Les premières ventes apparaîtront ici dès qu’une commande sera payée.
+            </p>
+        @endif
+    </section>
+
     <!-- PRODUITS -->
 
     <section class="products-section" id="produits">
@@ -1055,94 +1188,7 @@
             <div class="products-grid">
 
                 @foreach($produits as $produit)
-
-                    <article class="product-card">
-
-                        <div class="product-image-wrap">
-
-                            @if($produit->image)
-
-                                <img
-                                    src="{{ asset('storage/' . $produit->image) }}"
-                                    alt="{{ $produit->nom }}"
-                                    class="product-image"
-                                >
-
-                            @else
-
-                                <div class="product-placeholder">◇</div>
-
-                            @endif
-
-                        </div>
-
-                        <div class="product-info">
-
-                            <div class="product-category">
-                                @if($produit->categorie?->parent)
-                                    {{ $produit->categorie->parent->nom }} ›
-                                @endif
-                                {{ $produit->categorie->nom ?? 'Collection' }}
-                            </div>
-
-                            <h3 class="product-name">
-                                {{ $produit->nom }}
-                            </h3>
-
-                            <p class="product-description">
-                                {{ $produit->description ?: 'Découvrez ce produit dans notre marketplace.' }}
-                            </p>
-
-                            <div class="product-price">
-                                {{ number_format((float) $produit->prix, 2, ',', ' ') }} €
-                            </div>
-
-                            <div class="product-shop">
-                                Boutique : {{ $produit->boutique->nom ?? 'Boutique partenaire' }}
-                            </div>
-
-                            <a
-                                href="{{ route('produits.show', $produit->id) }}"
-                                class="product-link"
-                            >
-                                Découvrir le produit
-                            </a>
-
-                            @auth
-
-                                <form
-                                    action="{{ route('panier.ajouter', $produit->id) }}"
-                                    method="POST"
-                                >
-                                    @csrf
-
-                                    <button
-                                        type="submit"
-                                        class="product-add"
-                                        @if($produit->stock < 1) disabled @endif
-                                    >
-                                        @if($produit->stock > 0)
-                                            Ajouter au panier
-                                        @else
-                                            Rupture de stock
-                                        @endif
-                                    </button>
-                                </form>
-
-                            @else
-
-                                <a
-                                    href="{{ route('login') }}"
-                                    class="product-login"
-                                >
-                                    Se connecter pour acheter
-                                </a>
-
-                            @endauth
-
-                        </div>
-
-                    </article>
+                    @include('partials.product-card', ['produit' => $produit])
 
                 @endforeach
 
@@ -1188,5 +1234,38 @@
     </footer>
 
 </div>
+<script>
+    (() => {
+        const track = document.getElementById('best-sellers-track');
+        if (!track) return;
+
+        const controls = document.querySelectorAll('[data-carousel-direction]');
+        const updateControls = () => {
+            const maxScroll = track.scrollWidth - track.clientWidth;
+            controls.forEach((button) => {
+                const direction = Number(button.dataset.carouselDirection);
+                button.disabled = direction < 0
+                    ? track.scrollLeft <= 1
+                    : track.scrollLeft >= maxScroll - 1;
+            });
+        };
+
+        controls.forEach((button) => {
+            button.addEventListener('click', () => {
+                const firstCard = track.querySelector('.best-seller-item');
+                const gap = Number.parseFloat(getComputedStyle(track).columnGap) || 0;
+                const amount = (firstCard?.getBoundingClientRect().width || track.clientWidth) + gap;
+                track.scrollBy({
+                    left: amount * Number(button.dataset.carouselDirection),
+                    behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'
+                });
+            });
+        });
+
+        track.addEventListener('scroll', updateControls, { passive: true });
+        window.addEventListener('resize', updateControls);
+        updateControls();
+    })();
+</script>
 </body>
 </html>

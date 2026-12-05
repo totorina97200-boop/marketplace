@@ -5,6 +5,7 @@ use Illuminate\Support\Facades\Route;
 use App\Models\Produit;
 use App\Models\Categorie;
 use App\Models\Boutique;
+use App\Models\LigneCommande;
 
 use App\Http\Controllers\LivraisonController;
 use App\Http\Controllers\AvisController as AvisClientController;
@@ -108,8 +109,30 @@ Route::get('/', function () {
         ->latest()
         ->get();
 
+    $ventesParProduit = LigneCommande::query()
+        ->join('commandes', 'commandes.id', '=', 'ligne_commandes.commande_id')
+        ->select('ligne_commandes.produit_id')
+        ->selectRaw('SUM(ligne_commandes.quantite) as quantite_vendue')
+        ->where('commandes.statut_paiement', 'paye')
+        ->where('commandes.statut', '!=', 'annulee')
+        ->where('commandes.stock_restitue', false)
+        ->groupBy('ligne_commandes.produit_id');
+
+    $meilleuresVentes = Produit::query()
+        ->select('produits.*', 'ventes.quantite_vendue')
+        ->joinSub($ventesParProduit, 'ventes', function ($join) {
+            $join->on('ventes.produit_id', '=', 'produits.id');
+        })
+        ->with(['boutique', 'categorie.parent'])
+        ->where('produits.actif', true)
+        ->orderByDesc('ventes.quantite_vendue')
+        ->orderBy('produits.id')
+        ->limit(8)
+        ->get();
+
     return view('welcome', compact(
         'produits',
+        'meilleuresVentes',
         'recherche',
         'categories',
         'categorieId',
