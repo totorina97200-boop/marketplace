@@ -112,7 +112,7 @@
         body {
             background: #111111;
             color: #ffffff;
-            font-family: 'Figtree', Arial, sans-serif;
+            font-family: "Segoe UI", Arial, sans-serif;
         }
 
         h1,

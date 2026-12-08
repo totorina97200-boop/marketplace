@@ -6,10 +6,6 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>LeGrandMarché</title>
 
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:wght@400;500&display=swap" rel="stylesheet">
-
     <style>
         * {
             box-sizing: border-box;
@@ -391,41 +387,50 @@
         }
 
         .category-list {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
-            gap: 14px;
-            margin: 30px 0 38px;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            margin: 24px 0 18px;
         }
 
         .category-group {
-            padding: 16px;
-            border: 1px solid #333333;
-            border-radius: 11px;
-            background: #1c1c1c;
+            display: flex;
+            width: 100%;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 8px;
+            padding: 0 0 12px;
+            border-bottom: 1px solid #292929;
         }
 
         .category-parent-link {
-            display: block;
-            margin-bottom: 12px;
-            color: #bd984e;
-            font-size: 13px;
+            display: inline-flex;
+            min-height: 44px;
+            align-items: center;
+            padding: 8px 13px;
+            border: 1px solid #5a4a2d;
+            border-radius: 999px;
+            color: #e0bd78;
+            background: #1c1c1c;
+            font-size: 12px;
             font-weight: 700;
         }
 
         .category-all,
         .category-subpill {
-            display: inline-block;
-            margin: 4px 4px 0 0;
-            padding: 6px 9px;
+            display: inline-flex;
+            min-height: 44px;
+            align-items: center;
+            padding: 8px 13px;
             border: 1px solid #3b3b3b;
             border-radius: 999px;
             color: #ddd;
-            font-size: 11px;
+            background: #171717;
+            font-size: 12px;
             transition: .2s;
         }
 
         .category-all {
-            margin-bottom: 12px;
             border-color: #bd984e;
         }
 
@@ -433,16 +438,36 @@
         .category-subpill.active,
         .category-subpill:hover,
         .category-parent-link.active {
-            color: #bd984e;
+            color: #f0d08a;
+            border-color: #bd984e;
+            background: #292116;
         }
 
         .category-subpill:hover,
-        .category-all:hover {
+        .category-all:hover,
+        .category-parent-link:hover {
             border-color: #bd984e;
         }
 
-        @media (max-width: 600px) {
-            .category-list { grid-template-columns: 1fr; }
+        .category-toggle {
+            display: inline-flex;
+            min-height: 44px;
+            align-items: center;
+            gap: 8px;
+            padding: 9px 14px;
+            border: 1px solid #5a4a2d;
+            border-radius: 999px;
+            color: #e0bd78;
+            background: transparent;
+            font: inherit;
+            font-size: 12px;
+            font-weight: 700;
+            transition: .2s;
+        }
+
+        .category-toggle:hover {
+            border-color: #bd984e;
+            background: #292116;
         }
 
         .category-pill {
@@ -483,27 +508,23 @@
         .products-grid {
             display: grid;
             grid-template-columns: repeat(4, minmax(0, 1fr));
-            gap: 25px;
+            gap: 28px 22px;
         }
 
         .product-card {
-            background: #202020;
-            border: 1px solid #303030;
-            overflow: hidden;
-            border-radius: 7px;
+            min-width: 0;
             transition: .3s;
         }
 
         .product-card:hover {
-            transform: translateY(-6px);
-            border-color: #bd984e;
-            box-shadow: 0 18px 40px rgba(0,0,0,.4);
+            transform: translateY(-3px);
         }
 
         .product-image-wrap {
             height: 290px;
             overflow: hidden;
             background: #252525;
+            border-radius: 10px;
         }
 
         .product-image {
@@ -525,7 +546,7 @@
             font-size: 45px;
         }
 
-        .product-info { padding: 21px; }
+        .product-info { padding: 15px 2px 0; }
 
         .product-category {
             color: #bd984e;
@@ -569,8 +590,9 @@
         .product-login {
             display: block;
             width: 100%;
+            min-height: 44px;
             text-align: center;
-            padding: 13px 10px;
+            padding: 14px 10px;
             font-family: inherit;
             font-size: 10px;
             font-weight: 700;
@@ -635,8 +657,7 @@
             text-align: center;
             padding: 65px 20px;
             background: #1c1c1c;
-            border: 1px solid #333333;
-            border-radius: 7px;
+            border-radius: 10px;
         }
 
         .empty-state h3 {
@@ -775,17 +796,18 @@
             .section-top {
                 align-items: flex-start;
                 flex-direction: column;
+                gap: 14px;
             }
 
             .search-form { width: 100%; }
 
             .products-grid {
                 grid-template-columns: repeat(2, minmax(0, 1fr));
-                gap: 12px;
+                gap: 26px 14px;
             }
 
             .product-image-wrap { height: 190px; }
-            .product-info { padding: 13px; }
+            .product-info { padding: 13px 1px 0; }
             .product-name { font-size: 17px; }
             .product-description { font-size: 11px; }
             .product-price { font-size: 17px; }
@@ -1284,6 +1306,23 @@
             .promo-title { font-size: 34px; }
             .home-reassurance { padding-right: 12px; padding-left: 12px; }
         }
+
+        body {
+            font-family: "Segoe UI", Arial, sans-serif;
+        }
+
+        .brand,
+        .shops-title,
+        .intro h2,
+        .section-title,
+        .product-name,
+        .empty-state h3,
+        .footer-brand,
+        .promo-title,
+        .promo-fallback h1,
+        .home-brand {
+            font-family: inherit;
+        }
     </style>
 </head>
 
@@ -1292,6 +1331,11 @@
 
     @php
         $nombreArticlesPanier = collect(session('panier', []))->sum('quantite');
+        $afficherToutesLesCategories = request()->boolean('toutes_les_categories') || (bool) $categorieId;
+        $categoriesAffichees = $afficherToutesLesCategories ? $categories : $categories->take(4);
+        $nombreTotalCategories = $categories->sum(
+            fn ($categorie) => 1 + $categorie->sousCategories->count()
+        );
     @endphp
 
     <header class="home-header">
@@ -1579,7 +1623,7 @@
         <div class="section-top">
             <div>
                 <div class="section-label">Notre sélection</div>
-                <h2 class="section-title">Les collections</h2>
+                <h2 class="section-title">Nos produits</h2>
                 <p class="section-subtitle">
                     Découvrez les produits proposés par nos boutiques.
                 </p>
@@ -1619,31 +1663,52 @@
             <div class="alert error">{{ session('erreur') }}</div>
         @endif
 
-        <div class="category-list" id="categories">
+        <div
+            class="category-list"
+            id="categories"
+            role="group"
+            aria-label="Filtrer par catégorie"
+        >
 
             <div class="category-group">
                 <a
                     href="{{ route('accueil', ['recherche' => request('recherche')]) }}"
                     class="category-all {{ !$categorieId ? 'active' : '' }}"
-                >Toutes les catégories</a>
+                >Tous les produits</a>
             </div>
 
-            @foreach($categories as $categorie)
+            @foreach($categoriesAffichees as $categorie)
                 <div class="category-group">
                     <a
                         href="{{ route('accueil', ['categorie' => $categorie->id, 'recherche' => request('recherche')]) }}"
                         class="category-parent-link {{ $categorieId == $categorie->id ? 'active' : '' }}"
                     >{{ $categorie->nom }}</a>
-                    @foreach($categorie->sousCategories as $sousCategorie)
-                        <a
-                            href="{{ route('accueil', ['categorie' => $sousCategorie->id, 'recherche' => request('recherche')]) }}"
-                            class="category-subpill {{ $categorieId == $sousCategorie->id ? 'active' : '' }}"
-                        >{{ $sousCategorie->nom }}</a>
-                    @endforeach
+                    @if($afficherToutesLesCategories)
+                        @foreach($categorie->sousCategories as $sousCategorie)
+                            <a
+                                href="{{ route('accueil', ['categorie' => $sousCategorie->id, 'recherche' => request('recherche')]) }}"
+                                class="category-subpill {{ $categorieId == $sousCategorie->id ? 'active' : '' }}"
+                            >{{ $sousCategorie->nom }}</a>
+                        @endforeach
+                    @endif
                 </div>
             @endforeach
 
         </div>
+
+        @if($nombreTotalCategories > 4 && !$categorieId)
+            <a
+                class="category-toggle"
+                href="{{ route('accueil', [
+                    'toutes_les_categories' => $afficherToutesLesCategories ? null : 1,
+                    'recherche' => request('recherche'),
+                ]) }}#categories"
+                aria-controls="categories"
+            >
+                {{ $afficherToutesLesCategories ? 'Voir moins' : 'Toutes les catégories' }}
+                <span aria-hidden="true">{{ $afficherToutesLesCategories ? '↑' : '→' }}</span>
+            </a>
+        @endif
 
         @if($produits->isNotEmpty())
 

@@ -8,10 +8,6 @@
 
     <title>LeGrandMarché</title>
 
-    <!-- Polices -->
-    <link rel="preconnect" href="https://fonts.bunny.net">
-    <link href="https://fonts.bunny.net/css?family=figtree:400,500,600,700&display=swap" rel="stylesheet">
-
     <!-- Styles Laravel -->
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 
@@ -30,7 +26,7 @@
         html, body {
             background: var(--ma-black) !important;
             color: var(--ma-white);
-            font-family: 'Figtree', sans-serif;
+            font-family: "Segoe UI", Arial, sans-serif;
         }
 
         body {
@@ -84,6 +80,15 @@
         main th,
         main strong {
             color: var(--ma-white);
+        }
+
+        main h1,
+        main h2,
+        main h3,
+        main h4,
+        main h5,
+        main h6 {
+            font-family: "Segoe UI", Arial, sans-serif !important;
         }
 
         main .text-gray-500,
@@ -155,7 +160,7 @@
 
         .ma-footer h2 {
             color: var(--ma-gold);
-            font-family: Georgia, serif;
+            font-family: "Segoe UI", Arial, sans-serif;
             letter-spacing: 2px;
         }
 

@@ -6,10 +6,6 @@
 
     <title>{{ $produit->nom }} - LeGrandMarché</title>
 
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:wght@400;500&display=swap" rel="stylesheet">
-
     <style>
         * {
             margin: 0;
@@ -600,6 +596,19 @@
             .carte-info h3 {
                 font-size: 16px;
             }
+        }
+
+        body {
+            font-family: "Segoe UI", Arial, sans-serif;
+        }
+
+        .logo,
+        .informations h1,
+        .section-avis h2,
+        .similaires h2,
+        .form-avis h3,
+        .carte-info h3 {
+            font-family: inherit;
         }
     </style>
 </head>

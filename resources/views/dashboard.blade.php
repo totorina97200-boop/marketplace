@@ -30,7 +30,6 @@
 
         .dashboard-header h2 {
             color: #ffffff;
-            font-family: 'Playfair Display', Georgia, serif;
             font-size: 25px;
             margin-top: 5px;
         }
@@ -67,7 +66,6 @@
 
         .welcome-card h1 {
             color: white;
-            font-family: 'Playfair Display', Georgia, serif;
             font-size: 38px;
             font-weight: 400;
             margin-bottom: 12px;
@@ -108,7 +106,6 @@
         }
 
         .dashboard-section h3 {
-            font-family: 'Playfair Display', Georgia, serif;
             font-size: 22px;
             font-weight: 500;
             color: #ffffff;

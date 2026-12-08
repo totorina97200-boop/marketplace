@@ -7,10 +7,6 @@
 
     <title>{{ $boutique->nom }} | LeGrandMarché</title>
 
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:wght@400;500&display=swap" rel="stylesheet">
-
     <style>
         * {
             box-sizing: border-box;
@@ -144,25 +140,23 @@
         .products-grid {
             display: grid;
             grid-template-columns: repeat(4, minmax(0, 1fr));
-            gap: 25px;
+            gap: 28px 22px;
         }
 
         .product-card {
-            background: #202020;
-            border: 1px solid #303030;
-            overflow: hidden;
+            min-width: 0;
             transition: .3s;
         }
 
         .product-card:hover {
-            transform: translateY(-5px);
-            border-color: #bd984e;
+            transform: translateY(-3px);
         }
 
         .product-image-wrap {
             height: 280px;
             background: #252525;
             overflow: hidden;
+            border-radius: 10px;
         }
 
         .product-image {
@@ -185,7 +179,7 @@
         }
 
         .product-info {
-            padding: 22px;
+            padding: 15px 2px 0;
         }
 
         .product-category {
@@ -223,7 +217,8 @@
         .buy-button {
             display: block;
             width: 100%;
-            padding: 13px;
+            min-height: 44px;
+            padding: 14px 10px;
             text-align: center;
             font-family: inherit;
             font-size: 10px;
@@ -277,10 +272,10 @@
         }
 
         .empty-state {
-            padding: 65px 20px;
+            padding: 45px 20px;
             text-align: center;
-            background: #202020;
-            border: 1px solid #333;
+            border-radius: 10px;
+            background: #1c1c1c;
         }
 
         .empty-state h3 {
@@ -347,7 +342,7 @@
 
             .products-grid {
                 grid-template-columns: repeat(2, minmax(0, 1fr));
-                gap: 12px;
+                gap: 26px 14px;
             }
 
             .product-image-wrap {
@@ -355,7 +350,7 @@
             }
 
             .product-info {
-                padding: 13px;
+                padding: 13px 1px 0;
             }
 
             .product-name {
@@ -371,6 +366,20 @@
             .product-image-wrap {
                 height: 260px;
             }
+        }
+
+        body {
+            font-family: "Segoe UI", Arial, sans-serif;
+        }
+
+        .brand,
+        .shop-logo-placeholder,
+        .shop-title,
+        .shop-label,
+        .section-title,
+        .product-name,
+        .empty-state h3 {
+            font-family: inherit;
         }
     </style>
 </head>
@@ -458,7 +467,7 @@
     </section>
 
     <section style="margin-top:24px;padding:25px;background:#1c1c1c;border:1px solid #333;">
-        <h2 style="font-family:'Playfair Display',serif;font-size:24px;margin-bottom:12px;">
+        <h2 style="font-size:24px;margin-bottom:12px;">
             {{ $boutique->contact_title ?: 'Contacter la boutique' }}
         </h2>
         @if($boutique->contact_instructions)

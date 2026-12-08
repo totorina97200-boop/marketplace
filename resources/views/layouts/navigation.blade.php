@@ -22,7 +22,7 @@
         .ma-navigation {
             position: relative;
             z-index: 50;
-            font-family: 'Manrope', Arial, sans-serif;
+            font-family: "Segoe UI", Arial, sans-serif;
         }
 
         .ma-topbar {
@@ -60,7 +60,7 @@
 
         .ma-logo-main {
             color: #171717;
-            font-family: 'Playfair Display', Georgia, serif;
+            font-family: "Segoe UI", Arial, sans-serif;
             font-size: 25px;
             font-weight: 700;
             letter-spacing: 2px;
