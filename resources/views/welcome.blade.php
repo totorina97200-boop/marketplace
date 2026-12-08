@@ -508,6 +508,7 @@
         .products-grid {
             display: grid;
             grid-template-columns: repeat(4, minmax(0, 1fr));
+            margin-top: 24px;
             gap: 28px 22px;
         }
 
@@ -990,6 +991,7 @@
             position: relative;
             min-height: clamp(450px, 47vw, 650px);
             overflow: hidden;
+            border: 0;
             background:
                 radial-gradient(ellipse at 78% 45%, rgba(189, 152, 78, .35), transparent 35%),
                 linear-gradient(115deg, #12100e, #332817 70%, #15120f);
@@ -1001,6 +1003,8 @@
             position: absolute;
             inset: 0;
         }
+
+        .promo-carousel { border: 0; }
 
         .promo-slide[hidden] { display: none; }
 
