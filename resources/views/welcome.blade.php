@@ -992,6 +992,7 @@
             min-height: clamp(450px, 47vw, 650px);
             overflow: hidden;
             border: 0;
+            border-radius: 24px;
             background:
                 radial-gradient(ellipse at 78% 45%, rgba(189, 152, 78, .35), transparent 35%),
                 linear-gradient(115deg, #12100e, #332817 70%, #15120f);
@@ -1004,7 +1005,12 @@
             inset: 0;
         }
 
-        .promo-carousel { border: 0; }
+        .promo-carousel {
+            border: 0;
+            border-radius: inherit;
+        }
+
+        .promo-carousel:focus-visible { outline-offset: -4px; }
 
         .promo-slide[hidden] { display: none; }
 
