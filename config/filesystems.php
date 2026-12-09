@@ -1,5 +1,28 @@
 <?php
 
+use Aws\CommandInterface;
+
+$publicDiskDriver = env('PUBLIC_DISK_DRIVER', 'local');
+
+$s3Disk = [
+    'driver' => 's3',
+    'key' => env('AWS_ACCESS_KEY_ID'),
+    'secret' => env('AWS_SECRET_ACCESS_KEY'),
+    'region' => env('AWS_REGION') ?: env('AWS_DEFAULT_REGION'),
+    'bucket' => env('AWS_BUCKET'),
+    'url' => env('AWS_URL'),
+    'endpoint' => env('AWS_ENDPOINT_URL') ?: env('AWS_ENDPOINT'),
+    'use_path_style_endpoint' => env('AWS_USE_PATH_STYLE_ENDPOINT', false),
+    'options' => [
+        // The Flysystem adapter otherwise sends a private ACL on each upload.
+        'before_upload' => static function (CommandInterface $command): void {
+            unset($command['ACL']);
+        },
+    ],
+    'throw' => false,
+    'report' => false,
+];
+
 return [
 
     /*
@@ -38,8 +61,8 @@ return [
             'report' => false,
         ],
 
-        'public' => [
-            'driver' => 'local',
+        'public' => $publicDiskDriver === 's3' ? $s3Disk : [
+            'driver' => $publicDiskDriver,
             'root' => storage_path('app/public'),
             'url' => rtrim(env('APP_URL', 'http://localhost'), '/').'/storage',
             'visibility' => 'public',
@@ -47,18 +70,7 @@ return [
             'report' => false,
         ],
 
-        's3' => [
-            'driver' => 's3',
-            'key' => env('AWS_ACCESS_KEY_ID'),
-            'secret' => env('AWS_SECRET_ACCESS_KEY'),
-            'region' => env('AWS_DEFAULT_REGION'),
-            'bucket' => env('AWS_BUCKET'),
-            'url' => env('AWS_URL'),
-            'endpoint' => env('AWS_ENDPOINT'),
-            'use_path_style_endpoint' => env('AWS_USE_PATH_STYLE_ENDPOINT', false),
-            'throw' => false,
-            'report' => false,
-        ],
+        's3' => $s3Disk,
 
     ],
 
