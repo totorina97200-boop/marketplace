@@ -1802,10 +1802,10 @@
                             @else
 
                                 <a
-                                    href="{{ route('login') }}"
+                                    href="{{ route('commandes.create', ['source' => 'direct']) }}"
                                     class="product-login"
                                 >
-                                    Se connecter pour acheter
+                                    Achat immédiat
                                 </a>
 
                             @endauth
