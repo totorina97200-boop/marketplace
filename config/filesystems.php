@@ -19,8 +19,8 @@ $s3Disk = [
             unset($command['ACL']);
         },
     ],
-    'throw' => false,
-    'report' => false,
+    'throw' => true,
+    'report' => true,
 ];
 
 return [

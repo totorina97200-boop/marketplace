@@ -117,6 +117,10 @@ class StripePaymentLifecycleTest extends TestCase
             ->firstOrFail();
         $this->assertSame('issued', $facture->status);
         $this->assertTrue(Storage::disk('private')->exists($facture->storage_path));
+        $this->assertStringStartsWith(
+            '%PDF-',
+            Storage::disk('private')->get($facture->storage_path)
+        );
         $this->assertFalse(Storage::disk('public')->exists($facture->storage_path));
 
         $this->postStripeWebhook(
