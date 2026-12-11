@@ -73,6 +73,49 @@
                     </fieldset>
 
                     <fieldset class="mb-6 border-t border-gray-700 pt-6">
+                        <legend class="mb-2 text-xl font-bold" style="color:#bd984e;">Informations légales du vendeur</legend>
+                        <p class="mb-5 text-sm" style="color:#aaa;">
+                            Ces informations sont utilisées sur tes factures. Aucune facture définitive ne sera émise tant que la raison sociale et l’adresse professionnelle ne sont pas renseignées.
+                        </p>
+                        <div class="grid grid-cols-1 gap-5 sm:grid-cols-2">
+                            <div class="sm:col-span-2">
+                                <label for="legal_name" class="mb-2 block font-semibold">Raison sociale</label>
+                                <input id="legal_name" name="legal_name" maxlength="180"
+                                       value="{{ old('legal_name', $boutique->legal_name) }}"
+                                       class="w-full rounded-xl border-gray-600 bg-gray-900 text-white">
+                                @error('legal_name')<p class="mt-1 text-sm text-red-400">{{ $message }}</p>@enderror
+                            </div>
+                            <div>
+                                <label for="legal_identifier" class="mb-2 block font-semibold">Identifiant légal</label>
+                                <input id="legal_identifier" name="legal_identifier" maxlength="120"
+                                       value="{{ old('legal_identifier', $boutique->legal_identifier) }}"
+                                       class="w-full rounded-xl border-gray-600 bg-gray-900 text-white">
+                                @error('legal_identifier')<p class="mt-1 text-sm text-red-400">{{ $message }}</p>@enderror
+                            </div>
+                            <div>
+                                <label for="vat_number" class="mb-2 block font-semibold">Identifiant TVA</label>
+                                <input id="vat_number" name="vat_number" maxlength="80"
+                                       value="{{ old('vat_number', $boutique->vat_number) }}"
+                                       class="w-full rounded-xl border-gray-600 bg-gray-900 text-white">
+                                @error('vat_number')<p class="mt-1 text-sm text-red-400">{{ $message }}</p>@enderror
+                            </div>
+                            <div class="sm:col-span-2">
+                                <label for="tax_regime" class="mb-2 block font-semibold">Régime fiscal (facultatif)</label>
+                                <input id="tax_regime" name="tax_regime" maxlength="120"
+                                       value="{{ old('tax_regime', $boutique->tax_regime) }}"
+                                       class="w-full rounded-xl border-gray-600 bg-gray-900 text-white">
+                                @error('tax_regime')<p class="mt-1 text-sm text-red-400">{{ $message }}</p>@enderror
+                            </div>
+                            <div class="sm:col-span-2">
+                                <label for="legal_notices" class="mb-2 block font-semibold">Mentions légales à afficher (facultatif)</label>
+                                <textarea id="legal_notices" name="legal_notices" maxlength="5000" rows="3"
+                                          class="w-full rounded-xl border-gray-600 bg-gray-900 text-white">{{ old('legal_notices', $boutique->legal_notices) }}</textarea>
+                                @error('legal_notices')<p class="mt-1 text-sm text-red-400">{{ $message }}</p>@enderror
+                            </div>
+                        </div>
+                    </fieldset>
+
+                    <fieldset class="mb-6 border-t border-gray-700 pt-6">
                         <legend class="mb-4 text-xl font-bold" style="color:#bd984e;">Formulaire de contact de la boutique</legend>
                         <div class="mb-5">
                             <label for="contact_title" class="mb-2 block font-semibold">Titre personnalisé</label>

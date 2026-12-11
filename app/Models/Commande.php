@@ -128,6 +128,16 @@ class Commande extends Model
         return $this->hasMany(PaiementBoutique::class);
     }
 
+    public function factures(): HasMany
+    {
+        return $this->hasMany(Facture::class);
+    }
+
+    public function documents(): HasMany
+    {
+        return $this->hasMany(CommandeDocument::class);
+    }
+
     public function deliveryDestination(): BelongsTo
     {
         return $this->belongsTo(DeliveryDestination::class, 'delivery_destination_id');

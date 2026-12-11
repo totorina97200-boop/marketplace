@@ -7,15 +7,18 @@ use App\Http\Controllers\Admin\CategorieController;
 use App\Http\Controllers\Admin\CommandeController;
 use App\Http\Controllers\Admin\ContactController as AdminContactController;
 use App\Http\Controllers\Admin\DemandeController;
+use App\Http\Controllers\Admin\FacturationExpeditionController;
 use App\Http\Controllers\AvisController as AvisClientController;
 use App\Http\Controllers\CommandeController as ClientCommandeController;
 use App\Http\Controllers\Commercant\BoutiqueController as CommercantBoutiqueController;
+use App\Http\Controllers\Commercant\FactureController as CommercantFactureController;
 use App\Http\Controllers\Commercant\ProduitController;
 use App\Http\Controllers\Commercant\StripeConnectController;
 use App\Http\Controllers\ContactController;
 use App\Http\Controllers\ConversationController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DemandeCommercantController;
+use App\Http\Controllers\FactureController as ClientFactureController;
 use App\Http\Controllers\FavoriController;
 use App\Http\Controllers\LivraisonController;
 use App\Http\Controllers\NotificationController;
@@ -90,6 +93,13 @@ Route::post('/paiement/{commande}/checkout', [PaiementController::class, 'checko
 Route::get('/suivi-commande/{token}', [ClientCommandeController::class, 'tracking'])
     ->where('token', '[A-Za-z0-9]{64}')
     ->name('commandes.tracking');
+
+Route::get('/suivi-commande/{token}/factures/{facture}/telecharger', [
+    ClientFactureController::class,
+    'downloadGuest',
+])
+    ->where('token', '[A-Za-z0-9]{64}')
+    ->name('commandes.tracking.factures.download');
 
 Route::post('/suivi-commande/{token}/confirmer-livraison', [
     LivraisonController::class,
@@ -289,6 +299,14 @@ Route::middleware(['auth'])->group(function () {
     Route::get('/mes-commandes', [ClientCommandeController::class, 'index'])
         ->name('commandes.index');
 
+    Route::get('/mes-factures', [ClientFactureController::class, 'index'])
+        ->name('factures.index');
+
+    Route::get('/factures/{facture}/telecharger', [
+        ClientFactureController::class,
+        'download',
+    ])->name('factures.download');
+
     Route::get('/commandes/{commande}', [ClientCommandeController::class, 'show'])
         ->name('commandes.show');
 
@@ -338,6 +356,9 @@ Route::middleware(['auth'])->group(function () {
                 App\Http\Controllers\Commercant\CommandeController::class,
                 'index',
             ])->name('commandes.index');
+
+            Route::get('/factures', [CommercantFactureController::class, 'index'])
+                ->name('factures.index');
 
             Route::get('/commandes/{commande}', [
                 App\Http\Controllers\Commercant\CommandeController::class,
@@ -415,6 +436,24 @@ Route::middleware(['auth'])->group(function () {
 
             Route::get('/livraisons', [CommandeController::class, 'livraisons'])
                 ->name('livraisons.index');
+
+            Route::get('/facturation-expeditions', [FacturationExpeditionController::class, 'index'])
+                ->name('facturation-expeditions.index');
+
+            Route::patch('/facturation-expeditions/configuration', [
+                FacturationExpeditionController::class,
+                'updateSettings',
+            ])->name('facturation-expeditions.configuration.update');
+
+            Route::post('/facturation-expeditions/commandes/{commande}/documents', [
+                FacturationExpeditionController::class,
+                'storeDocument',
+            ])->name('facturation-expeditions.documents.store');
+
+            Route::get('/facturation-expeditions/documents/{document}/telecharger', [
+                FacturationExpeditionController::class,
+                'downloadDocument',
+            ])->name('facturation-expeditions.documents.download');
 
             Route::post('/livraisons/colis/{package}/recuperer', [CommandeController::class, 'recupererColis'])
                 ->name('livraisons.colis.recuperer');

@@ -35,6 +35,19 @@ class Boutique extends Model
         'stripe_charges_enabled',
         'stripe_payouts_enabled',
         'stripe_account_status',
+        'legal_name',
+        'legal_identifier',
+        'vat_number',
+        'tax_regime',
+        'legal_notices',
+    ];
+
+    protected $hidden = [
+        'legal_name',
+        'legal_identifier',
+        'vat_number',
+        'tax_regime',
+        'legal_notices',
     ];
 
     protected $casts = [
@@ -61,6 +74,11 @@ class Boutique extends Model
     public function paiements(): HasMany
     {
         return $this->hasMany(PaiementBoutique::class);
+    }
+
+    public function factures(): HasMany
+    {
+        return $this->hasMany(Facture::class);
     }
 
     public function conversations(): HasMany

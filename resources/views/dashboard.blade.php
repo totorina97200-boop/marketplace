@@ -411,6 +411,9 @@
                     <a href="{{ route('commandes.index') }}" class="dashboard-button button-outline">
                         Mes commandes
                     </a>
+                    <a href="{{ route('factures.index') }}" class="dashboard-button button-outline">
+                        Mes factures
+                    </a>
 
                     <a href="{{ route('favoris.index') }}" class="dashboard-button button-outline">
                         Mes favoris
@@ -491,6 +494,12 @@
 
                         <a href="{{ route('commercant.commandes.index') }}" class="dashboard-button button-outline">
                             Mes ventes et commandes
+                        </a>
+                        <a href="{{ route('commercant.factures.index') }}" class="dashboard-button button-outline">
+                            Mes factures et reversements
+                        </a>
+                        <a href="{{ route('commercant.boutique.edit') }}" class="dashboard-button button-outline">
+                            Informations légales de facturation
                         </a>
 
                     </div>
@@ -599,6 +608,9 @@
 
                         <a href="{{ route('admin.contact.index') }}" class="dashboard-button button-outline">
                             Gestion de la page Contact
+                        </a>
+                        <a href="{{ route('admin.facturation-expeditions.index') }}" class="dashboard-button button-gold">
+                            Facturation et expéditions
                         </a>
 
                         <a href="{{ route('admin.avis.index') }}" class="dashboard-button button-outline">

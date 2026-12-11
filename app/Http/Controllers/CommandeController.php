@@ -641,7 +641,7 @@ class CommandeController extends Controller
     public function index()
     {
         $commandes = Commande::where('user_id', auth()->id())
-            ->with(['lignes', 'adresseLivraison'])
+            ->with(['lignes', 'adresseLivraison', 'factures.boutique'])
             ->latest()
             ->paginate(10);
 
@@ -696,6 +696,7 @@ class CommandeController extends Controller
         $commande->load([
             'lignes.produit',
             'lignes.boutique',
+            'factures.boutique',
             'adresseLivraison',
             'paiementsBoutiques',
             'deliveryDestination',

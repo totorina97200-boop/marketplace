@@ -2,16 +2,23 @@
 
 namespace Tests\Feature;
 
+use App\Mail\GuestOrderConfirmation;
 use App\Models\Boutique;
 use App\Models\Commande;
 use App\Models\DeliveryDestination;
 use App\Models\DeliveryRate;
+use App\Models\Facture;
 use App\Models\LigneCommande;
 use App\Models\PaiementBoutique;
 use App\Models\Produit;
 use App\Models\User;
+use App\Notifications\CommandeEnregistree;
+use App\Notifications\NouvelleCommandeCommercant;
 use App\Services\CommissionService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
@@ -38,6 +45,7 @@ class StripePaymentLifecycleTest extends TestCase
         $order = $this->createOrder();
         $session = $this->paidCheckoutSession($order['commande']);
 
+        $this->assertDatabaseCount('factures', 0);
         $this->postStripeWebhook($session, 'evt_bad_signature', false)
             ->assertBadRequest();
         $this->postStripeWebhook(
@@ -66,6 +74,14 @@ class StripePaymentLifecycleTest extends TestCase
             ->assertSeeText('Evenement deja traite.');
 
         $this->assertSame('paye', $order['commande']->fresh()->statut_paiement);
+        $this->assertDatabaseHas('factures', [
+            'commande_id' => $order['commande']->id,
+            'status' => 'pending_legal_information',
+        ]);
+        $this->assertDatabaseMissing('factures', [
+            'commande_id' => $order['commande']->id,
+            'status' => 'issued',
+        ]);
         $this->assertSame(
             1,
             $order['commande']->deliveryEvents()->where('stage', 'payment_confirmed')->count()
@@ -78,6 +94,40 @@ class StripePaymentLifecycleTest extends TestCase
             'stripe_event_id' => 'evt_paid',
             'status' => 'processed',
         ]);
+    }
+
+    public function test_signed_paid_webhook_issues_one_private_invoice_and_replay_does_not_duplicate_it(): void
+    {
+        Storage::fake('private');
+        Mail::fake();
+        Notification::fake([
+            CommandeEnregistree::class,
+            NouvelleCommandeCommercant::class,
+        ]);
+        $order = $this->createOrder(legalProfile: true);
+
+        $this->assertDatabaseCount('factures', 0);
+        $this->postStripeWebhook(
+            $this->paidCheckoutSession($order['commande']),
+            'evt_invoice_issued'
+        )->assertOk();
+
+        $facture = Facture::query()
+            ->where('commande_id', $order['commande']->id)
+            ->firstOrFail();
+        $this->assertSame('issued', $facture->status);
+        $this->assertTrue(Storage::disk('private')->exists($facture->storage_path));
+        $this->assertFalse(Storage::disk('public')->exists($facture->storage_path));
+
+        $this->postStripeWebhook(
+            $this->paidCheckoutSession($order['commande']),
+            'evt_invoice_issued'
+        )->assertOk();
+
+        $this->assertDatabaseCount('factures', 1);
+        Mail::assertSent(GuestOrderConfirmation::class);
+        Notification::assertSentTo($order['customer'], CommandeEnregistree::class);
+        Notification::assertSentTo($order['merchant'], NouvelleCommandeCommercant::class);
     }
 
     public function test_success_return_stays_pending_until_the_signed_webhook_confirms_payment(): void
@@ -233,9 +283,9 @@ class StripePaymentLifecycleTest extends TestCase
     }
 
     /**
-     * @return array{customer: ?User, commande: Commande, product: Produit, trackingToken: string}
+     * @return array{customer: ?User, merchant: User, commande: Commande, product: Produit, trackingToken: string}
      */
-    private function createOrder(bool $guest = false): array
+    private function createOrder(bool $guest = false, bool $legalProfile = false): array
     {
         $customer = $guest ? null : User::factory()->create();
         $merchant = User::factory()->create(['role' => 'commercant']);
@@ -244,6 +294,11 @@ class StripePaymentLifecycleTest extends TestCase
             'nom' => 'Boutique Stripe',
             'slug' => 'boutique-'.Str::uuid(),
             'statut' => 'active',
+            'legal_name' => $legalProfile ? 'Vendeur légal test' : null,
+            'address_line_1' => $legalProfile ? '1 rue du Marché' : null,
+            'address_postal_code' => $legalProfile ? '97200' : null,
+            'address_city' => $legalProfile ? 'Fort-de-France' : null,
+            'address_country' => $legalProfile ? 'Martinique' : null,
         ]);
         $product = $boutique->produits()->create([
             'nom' => 'Produit Stripe',
@@ -279,7 +334,7 @@ class StripePaymentLifecycleTest extends TestCase
 
         app(CommissionService::class)->enregistrerPaiementsBoutiques($commande);
 
-        return compact('customer', 'commande', 'product', 'trackingToken');
+        return compact('customer', 'merchant', 'commande', 'product', 'trackingToken');
     }
 
     /**

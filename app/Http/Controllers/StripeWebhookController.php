@@ -8,6 +8,7 @@ use App\Models\DeliveryEvent;
 use App\Models\StripeWebhookEvent;
 use App\Notifications\CommandeEnregistree;
 use App\Notifications\NouvelleCommandeCommercant;
+use App\Services\FactureService;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -20,7 +21,7 @@ use UnexpectedValueException;
 
 class StripeWebhookController extends Controller
 {
-    public function handle(Request $request)
+    public function handle(Request $request, FactureService $factureService)
     {
         $payload = $request->getContent();
         $signature = $request->header('Stripe-Signature');
@@ -145,7 +146,7 @@ class StripeWebhookController extends Controller
         }
 
         try {
-            $reponse = $this->traiterPaiement($session);
+            $reponse = $this->traiterPaiement($session, $factureService);
 
             if (
                 $reponse->getStatusCode() >= 200 &&
@@ -186,7 +187,7 @@ class StripeWebhookController extends Controller
         }
     }
 
-    private function traiterPaiement($session)
+    private function traiterPaiement($session, FactureService $factureService)
     {
         $commandeId = $session->metadata->commande_id ?? null;
 
@@ -326,6 +327,7 @@ class StripeWebhookController extends Controller
 
         if (in_array($resultat, ['paye', 'deja_paye'], true)) {
             $commande = Commande::findOrFail($commandeId);
+            $factureService->issueForPaidOrder($commande->id);
 
             if (
                 $commande->customer_email &&

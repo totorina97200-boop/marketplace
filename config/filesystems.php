@@ -61,6 +61,13 @@ return [
             'report' => false,
         ],
 
+        'private' => [
+            'driver' => 'local',
+            'root' => storage_path('app/private/billing'),
+            'throw' => true,
+            'report' => true,
+        ],
+
         'public' => $publicDiskDriver === 's3' ? $s3Disk : [
             'driver' => $publicDiskDriver,
             'root' => storage_path('app/public'),

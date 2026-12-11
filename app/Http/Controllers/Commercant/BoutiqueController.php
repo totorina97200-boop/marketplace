@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Commercant;
 use App\Http\Controllers\Controller;
 use App\Models\Boutique;
 use App\Models\Categorie;
+use App\Services\FactureService;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -26,7 +27,7 @@ class BoutiqueController extends Controller
         ));
     }
 
-    public function update(Request $request)
+    public function update(Request $request, FactureService $factureService)
     {
         $boutique = $this->boutique($request);
         $donnees = $request->validate([
@@ -40,6 +41,11 @@ class BoutiqueController extends Controller
             'address_public' => ['sometimes', 'boolean'],
             'contact_title' => ['nullable', 'string', 'max:150'],
             'contact_instructions' => ['nullable', 'string', 'max:2000'],
+            'legal_name' => ['nullable', 'string', 'max:180'],
+            'legal_identifier' => ['nullable', 'string', 'max:120'],
+            'vat_number' => ['nullable', 'string', 'max:80'],
+            'tax_regime' => ['nullable', 'string', 'max:120'],
+            'legal_notices' => ['nullable', 'string', 'max:5000'],
             'specialites' => ['required', 'array', 'min:1'],
             'specialites.*' => [
                 'required',
@@ -61,8 +67,14 @@ class BoutiqueController extends Controller
             'address_public' => $request->boolean('address_public'),
             'contact_title' => $donnees['contact_title'] ?? null,
             'contact_instructions' => $donnees['contact_instructions'] ?? null,
+            'legal_name' => $donnees['legal_name'] ?? null,
+            'legal_identifier' => $donnees['legal_identifier'] ?? null,
+            'vat_number' => $donnees['vat_number'] ?? null,
+            'tax_regime' => $donnees['tax_regime'] ?? null,
+            'legal_notices' => $donnees['legal_notices'] ?? null,
         ]);
         $boutique->specialites()->sync($donnees['specialites']);
+        $factureService->issuePendingForBoutique($boutique);
 
         return back()->with('success', 'Les informations de la boutique ont été mises à jour.');
     }
