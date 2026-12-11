@@ -238,6 +238,34 @@
 
                 </div>
 
+                @if($commande->factures->isNotEmpty())
+                    <section class="rounded-xl p-5 mb-7" style="background:#252525;border:1px solid #bd984e;">
+                        <h2 class="text-lg font-bold mb-3" style="color:#bd984e;">Factures des vendeurs</h2>
+                        @foreach($commande->factures as $facture)
+                            <div class="flex flex-wrap items-center justify-between gap-3 py-3"
+                                 style="border-top:1px solid #444;">
+                                <div>
+                                    <p style="color:#fff;font-weight:bold;">{{ $facture->boutique?->nom ?? 'Vendeur' }}</p>
+                                    @if($facture->status === 'issued')
+                                        <p style="color:#aaa;">{{ $facture->numero }} · émise le {{ $facture->issued_at?->format('d/m/Y') }}</p>
+                                    @else
+                                        <p style="color:#aaa;">Facture non disponible : informations légales du vendeur à compléter.</p>
+                                    @endif
+                                </div>
+                                @if($facture->status === 'issued')
+                                    @if($guestTracking)
+                                        <a href="{{ route('commandes.tracking.factures.download', [$trackingToken, $facture]) }}"
+                                           style="color:#bd984e;font-weight:bold;">Télécharger le PDF</a>
+                                    @else
+                                        <a href="{{ route('factures.download', $facture) }}"
+                                           style="color:#bd984e;font-weight:bold;">Télécharger le PDF</a>
+                                    @endif
+                                @endif
+                            </div>
+                        @endforeach
+                    </section>
+                @endif
+
                 {{-- PRODUITS COMMANDÉS --}}
 
                 <h2 class="text-lg font-bold mb-4" style="color: #ffffff;">

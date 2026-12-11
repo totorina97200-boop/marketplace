@@ -230,6 +230,7 @@
                     Consulte tes commandes, retrouve les produits achetés
                     et vérifie le montant de tes achats.
                 </p>
+                <a href="{{ route('factures.index') }}" class="bouton-details">Mes factures</a>
             </div>
 
             @if(session('success'))
@@ -289,6 +290,18 @@
                             {{ number_format((float) $commande->total, 2, ',', ' ') }} €
                         </strong>
                     </div>
+
+                    @foreach($commande->factures as $facture)
+                        @if($facture->status === 'issued')
+                            <a href="{{ route('factures.download', $facture) }}" class="bouton-details">
+                                Télécharger la facture {{ $facture->numero }}
+                            </a>
+                        @else
+                            <p style="color:#aaa;margin-top:12px;">
+                                Facture en attente des informations légales du vendeur — {{ $facture->boutique?->nom }}.
+                            </p>
+                        @endif
+                    @endforeach
 
                     <a href="{{ route('commandes.show', $commande->id) }}"
                        class="bouton-details">

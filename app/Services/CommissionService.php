@@ -2,7 +2,9 @@
 
 namespace App\Services;
 
+use App\Models\FacturationSetting;
 use App\Models\PaiementBoutique;
+use Illuminate\Support\Facades\Schema;
 
 class CommissionService
 {
@@ -11,12 +13,12 @@ class CommissionService
      */
     private function tauxCommission(): float
     {
-        $taux = (float) config(
-            'services.stripe.platform_fee_percent',
-            10
-        );
+        $tauxConfigure = Schema::hasTable('facturation_settings')
+            ? FacturationSetting::query()->value('platform_fee_percent')
+            : null;
+        $taux = (float) ($tauxConfigure ?? config('services.stripe.platform_fee_percent', 10));
 
-        if (!is_finite($taux) || $taux < 0 || $taux > 100) {
+        if (! is_finite($taux) || $taux < 0 || $taux > 100) {
             throw new \InvalidArgumentException(
                 'Le taux de commission doit être compris entre 0 et 100.'
             );
@@ -32,7 +34,7 @@ class CommissionService
     {
         $taux = $this->tauxCommission();
 
-        if (!is_finite($montant) || $montant < 0) {
+        if (! is_finite($montant) || $montant < 0) {
             throw new \InvalidArgumentException(
                 'Montant invalide.'
             );
@@ -72,7 +74,7 @@ class CommissionService
                 $quantite = (int) $article->quantite;
 
                 if (
-                    !is_finite($prix) ||
+                    ! is_finite($prix) ||
                     $prix < 0 ||
                     $quantite < 1
                 ) {
@@ -129,41 +131,39 @@ class CommissionService
         return $resultats;
     }
 
-   
-public function enregistrerPaiementsBoutiques($commande): void
-{
-    $commande->loadMissing('lignes');
+    public function enregistrerPaiementsBoutiques($commande): void
+    {
+        $commande->loadMissing('lignes');
 
-    $paiements = $this->calculerParBoutique(
-        $commande->lignes
-    );
+        $paiements = $this->calculerParBoutique(
+            $commande->lignes
+        );
 
-    foreach ($paiements as $boutiqueId => $montants) {
-        $paiement = PaiementBoutique::firstOrNew([
-            'commande_id' => $commande->id,
-            'boutique_id' => $boutiqueId,
-        ]);
+        foreach ($paiements as $boutiqueId => $montants) {
+            $paiement = PaiementBoutique::firstOrNew([
+                'commande_id' => $commande->id,
+                'boutique_id' => $boutiqueId,
+            ]);
 
-        // Ne jamais modifier un paiement déjà confirmé ou transféré.
-        if (
-            $paiement->exists &&
-            (
-                !empty($paiement->stripe_transfer_id) ||
-                $paiement->statut_paiement !== 'en_attente'
-            )
-        ) {
-            continue;
+            // Ne jamais modifier un paiement déjà confirmé ou transféré.
+            if (
+                $paiement->exists &&
+                (
+                    ! empty($paiement->stripe_transfer_id) ||
+                    $paiement->statut_paiement !== 'en_attente'
+                )
+            ) {
+                continue;
+            }
+
+            $paiement->fill([
+                'montant_brut' => $montants['montant_brut'],
+                'commission_plateforme' => $montants['commission_plateforme'],
+                'montant_net' => $montants['montant_net'],
+                'statut_paiement' => 'en_attente',
+            ]);
+
+            $paiement->save();
         }
-
-        $paiement->fill([
-            'montant_brut' => $montants['montant_brut'],
-            'commission_plateforme' => $montants['commission_plateforme'],
-            'montant_net' => $montants['montant_net'],
-            'statut_paiement' => 'en_attente',
-        ]);
-
-        $paiement->save();
     }
-}
-
 }
