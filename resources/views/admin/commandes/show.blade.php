@@ -11,6 +11,9 @@
             @if ($commande->livraison_confirmee_par)
                 <p>Par : {{ $commande->livraison_confirmee_par }}</p>
             @endif
+            @if ($commande->livraison_confirmee_par_user_id)
+                <p>Compte admin : #{{ $commande->livraison_confirmee_par_user_id }}</p>
+            @endif
 
             @if ($commande->livraison_confirmee_le)
                 <p>
@@ -21,7 +24,7 @@
 
         @if ($commande->paiementsBoutiques->contains(fn ($paiement) => $paiement->statut_paiement !== 'transfere'))
             <p class="text-gray-700 mb-4">
-                Certains transferts restent à traiter.
+                Certains transferts restent à traiter. Les preuves privées et événements de chaque colis seront revérifiés avant toute tentative.
             </p>
 
             <form method="POST"
@@ -44,8 +47,7 @@
 
     @elseif ($commande->statut_paiement === 'paye')
         <p class="text-gray-700 mb-4">
-            La commande est payée. Tu peux confirmer la livraison.
-            Cette confirmation déclenchera le traitement des transferts aux boutiques.
+            La commande est payée. Confirme seulement après avoir vérifié un événement livré audité et un fichier de preuve privé pour chaque colis.
         </p>
 
         <form method="POST"

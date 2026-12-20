@@ -519,6 +519,14 @@
                 <a href="{{ route('contact.show') }}" class="inline-block mt-4 text-sm font-semibold">
                     Contact
                 </a>
+                <nav class="mt-4 flex flex-wrap justify-center gap-4 text-sm">
+                    <a href="{{ route('legal.index') }}">Informations juridiques</a>
+                    <a href="{{ route('legal.data-requests.create') }}">Demandes relatives aux données</a>
+                    <a href="{{ route('preferences.cookies') }}">Préférences cookies</a>
+                    @auth
+                        <a href="{{ route('preferences.consents') }}">Historique des consentements</a>
+                    @endauth
+                </nav>
 
                 <p class="copyright">
                     © {{ date('Y') }} LeGrandMarché. Tous droits réservés.
@@ -528,6 +536,8 @@
         </footer>
 
     </div>
+
+    @include('components.cookie-consent-banner')
 
 </body>
 </html>

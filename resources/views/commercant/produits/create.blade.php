@@ -203,7 +203,8 @@
                                name="prix"
                                value="{{ old('prix') }}"
                                step="0.01"
-                               min="0"
+                               min="0.01"
+                               max="999999.99"
                                placeholder="Exemple : 19.90"
                                required>
 
@@ -227,6 +228,8 @@
                             <p class="erreur">{{ $message }}</p>
                         @enderror
                     </div>
+
+                    @include('commercant.produits._variantes-fields', ['produit' => null])
 
                     @include('commercant.produits._delivery-fields', ['produit' => null])
 

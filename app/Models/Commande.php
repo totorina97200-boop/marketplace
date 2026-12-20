@@ -14,6 +14,7 @@ class Commande extends Model
 
     protected $fillable = [
         'numero',
+        'checkout_idempotency_key',
         'user_id',
         'customer_first_name',
         'customer_last_name',
@@ -33,6 +34,7 @@ class Commande extends Model
         'livraison_confirmee',
         'livraison_confirmee_par',
         'livraison_confirmee_le',
+        'livraison_confirmee_par_user_id',
         'paid_at',
         'preparation_started_at',
         'shipped_at',
@@ -113,9 +115,19 @@ class Commande extends Model
         return $this->belongsTo(User::class, 'user_id');
     }
 
+    public function livraisonConfirmeePar(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'livraison_confirmee_par_user_id');
+    }
+
     public function lignes(): HasMany
     {
         return $this->hasMany(LigneCommande::class);
+    }
+
+    public function cjSupplierOrderApprovals(): HasMany
+    {
+        return $this->hasMany(CjSupplierOrderApproval::class);
     }
 
     public function adresseLivraison(): HasOne
@@ -126,6 +138,16 @@ class Commande extends Model
     public function paiementsBoutiques(): HasMany
     {
         return $this->hasMany(PaiementBoutique::class);
+    }
+
+    public function stripeFinancialRecords(): HasMany
+    {
+        return $this->hasMany(StripeFinancialRecord::class);
+    }
+
+    public function stripeBalanceTransactions(): HasMany
+    {
+        return $this->hasMany(StripeBalanceTransaction::class);
     }
 
     public function factures(): HasMany

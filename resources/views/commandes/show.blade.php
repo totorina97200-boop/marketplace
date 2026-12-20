@@ -279,7 +279,7 @@
 
                         <div>
                             <p class="font-semibold" style="color: #ffffff;">
-                                {{ $ligne->produit?->nom ?? 'Produit indisponible' }}
+                                {{ $ligne->designation() }}
                             </p>
 
                             <p class="text-sm mt-1" style="color: #aaaaaa;">
@@ -340,7 +340,11 @@
 
                             <p class="mt-2">
                                 Confirmée par :
-                                {{ $commande->livraison_confirmee_par === 'admin' ? 'L’administrateur' : 'Le client' }}
+                                {{ $commande->livraisonConfirmeePar?->name
+                                    ? 'L’administrateur #'.$commande->livraison_confirmee_par_user_id
+                                    : ($commande->livraison_confirmee_par === 'admin'
+                                        ? 'L’administrateur (historique)'
+                                        : 'Confirmation historique à vérifier') }}
                             </p>
 
                         </div>
@@ -348,23 +352,8 @@
                         @if ($commande->paiementsBoutiques->contains(fn ($paiement) => $paiement->statut_paiement !== 'transfere'))
 
                             <p class="mb-4" style="color: #cccccc;">
-                                Certains transferts aux boutiques restent à traiter.
+                                Certains transferts restent à traiter par l’équipe d’exploitation après vérification des preuves privées de chaque colis.
                             </p>
-
-                            <form method="POST"
-                                  action="{{ $guestTracking
-                                      ? route('commandes.tracking.confirm-delivery', $trackingToken)
-                                      : route('commandes.confirmer-livraison', $commande) }}"
-                                  onsubmit="return confirm('Relancer le traitement des transferts ?');">
-                                @csrf
-
-                                <button
-                                    type="submit"
-                                    class="px-6 py-3 rounded-xl font-bold transition"
-                                    style="background: #bd984e; color: #111111;">
-                                    Relancer les transferts
-                                </button>
-                            </form>
 
                         @else
 
@@ -377,24 +366,8 @@
                     @elseif ($commande->statut_paiement === 'paye')
 
                         <p class="mb-4" style="color: #cccccc;">
-                            Lorsque tu as reçu ta commande, confirme sa réception
-                            pour déclencher le traitement des transferts aux boutiques.
+                            La réception est confirmée par l’équipe d’exploitation après vérification des événements et preuves privées de chaque colis. Aucun transfert ne sera déclenché par une confirmation client.
                         </p>
-
-                        <form method="POST"
-                              action="{{ $guestTracking
-                                  ? route('commandes.tracking.confirm-delivery', $trackingToken)
-                                  : route('commandes.confirmer-livraison', $commande) }}"
-                              onsubmit="return confirm('Confirmer que tu as bien reçu cette commande ?');">
-                            @csrf
-
-                            <button
-                                type="submit"
-                                class="px-6 py-3 rounded-xl font-bold transition"
-                                style="background: #bd984e; color: #111111;">
-                                Confirmer la réception
-                            </button>
-                        </form>
 
                     @else
 

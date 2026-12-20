@@ -8,13 +8,14 @@ class ProduitDetailController extends Controller
 {
     public function show(Produit $produit)
     {
-        abort_unless($produit->actif, 404);
+        abort_unless($produit->isPubliclyAvailable(), 404);
 
         // Charger le produit, sa boutique, sa catégorie et ses avis
         $produit->load([
             'boutique',
             'categorie.parent',
-            'avisValides.utilisateur'
+            'avisValides.utilisateur',
+            'variantesActives',
         ]);
 
         // Calculer la moyenne des notes
@@ -26,7 +27,7 @@ class ProduitDetailController extends Controller
         // Récupérer les produits similaires
         $produitsSimilaires = Produit::with(['boutique', 'categorie.parent'])
             ->where('boutique_id', $produit->boutique_id)
-            ->where('actif', true)
+            ->publiclyAvailable()
             ->where('id', '!=', $produit->id)
             ->latest()
             ->take(4)

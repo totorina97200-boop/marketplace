@@ -13,10 +13,12 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Tests\TestCase;
+use Tests\Support\CreatesPublishedLegalDocuments;
 
 class StoreLogoAndCartBadgeTest extends TestCase
 {
     use RefreshDatabase;
+    use CreatesPublishedLegalDocuments;
 
     protected function setUp(): void
     {
@@ -29,6 +31,7 @@ class StoreLogoAndCartBadgeTest extends TestCase
     public function test_merchant_application_saves_logo_and_approved_shop_keeps_it(): void
     {
         Storage::fake('public');
+        $merchantTerms = $this->publishLegalDocument('merchant_terms');
         $merchant = User::factory()->create();
         $logo = UploadedFile::fake()->image('store-logo.png');
         $formData = array_merge([
@@ -36,7 +39,10 @@ class StoreLogoAndCartBadgeTest extends TestCase
             'description' => 'Une boutique de test.',
             'telephone' => '0696000000',
             'logo' => $logo,
-        ], $this->applicationClassification());
+        ], $this->applicationClassification(), [
+            'merchant_terms_accepted' => '1',
+            'merchant_terms_version_id' => $merchantTerms->id,
+        ]);
 
         $this->actingAs($merchant)
             ->post(route('commercant.demande.store'), $formData)
@@ -63,11 +69,15 @@ class StoreLogoAndCartBadgeTest extends TestCase
     public function test_merchant_application_rejects_non_image_logo(): void
     {
         Storage::fake('public');
+        $merchantTerms = $this->publishLegalDocument('merchant_terms');
         $merchant = User::factory()->create();
         $formData = array_merge([
             'nom_boutique' => 'Atelier Test',
             'logo' => UploadedFile::fake()->createWithContent('logo.txt', 'not an image'),
-        ], $this->applicationClassification());
+        ], $this->applicationClassification(), [
+            'merchant_terms_accepted' => '1',
+            'merchant_terms_version_id' => $merchantTerms->id,
+        ]);
 
         $this->actingAs($merchant)
             ->from(route('commercant.demande'))
@@ -81,10 +91,14 @@ class StoreLogoAndCartBadgeTest extends TestCase
 
     public function test_merchant_application_does_not_require_a_logo(): void
     {
+        $merchantTerms = $this->publishLegalDocument('merchant_terms');
         $merchant = User::factory()->create();
         $formData = array_merge([
             'nom_boutique' => 'Atelier Sans Logo',
-        ], $this->applicationClassification());
+        ], $this->applicationClassification(), [
+            'merchant_terms_accepted' => '1',
+            'merchant_terms_version_id' => $merchantTerms->id,
+        ]);
 
         $this->actingAs($merchant)
             ->post(route('commercant.demande.store'), $formData)
@@ -98,6 +112,8 @@ class StoreLogoAndCartBadgeTest extends TestCase
 
     public function test_homepage_and_storefront_show_shop_logos_and_use_a_fallback(): void
     {
+        Storage::fake('public');
+        Storage::disk('public')->put('boutiques/logos/atelier.png', 'test-image');
         $avecLogo = $this->createBoutique([
             'nom' => 'Boutique avec logo',
             'slug' => 'boutique-avec-logo',
@@ -111,15 +127,16 @@ class StoreLogoAndCartBadgeTest extends TestCase
         $this->createProduct($avecLogo);
         $this->createProduct($sansLogo);
 
+        $logoUrl = Storage::disk('public')->url('boutiques/logos/atelier.png');
         $homepage = $this->get(route('accueil'));
 
         $homepage->assertOk()
-            ->assertSee(asset('storage/boutiques/logos/atelier.png'), false)
+            ->assertSee($logoUrl, false)
             ->assertSee('<span class="shop-icon">✦</span>', false);
 
         $this->get(route('boutiques.show', $avecLogo->slug))
             ->assertOk()
-            ->assertSee(asset('storage/boutiques/logos/atelier.png'), false);
+            ->assertSee($logoUrl, false);
 
         $this->get(route('boutiques.show', $sansLogo->slug))
             ->assertOk()
@@ -172,6 +189,67 @@ class StoreLogoAndCartBadgeTest extends TestCase
 
         $response->assertOk()
             ->assertSee('<span class="panier-count">5</span>', false);
+    }
+
+    public function test_merchant_cannot_create_a_product_that_checkout_rejects_as_free(): void
+    {
+        $merchant = User::factory()->create(['role' => 'commercant']);
+        $this->createBoutique(['user_id' => $merchant->id]);
+        $parent = Categorie::whereNull('parent_id')->firstOrFail();
+        $child = $parent->sousCategories()->firstOrFail();
+
+        $this->actingAs($merchant)
+        ->from(route('commercant.produits.create'))
+        ->post(route('commercant.produits.store'), [
+            'nom' => 'Produit gratuit non pris en charge',
+            'categorie_parent_id' => $parent->id,
+            'categorie_id' => $child->id,
+            'prix' => '0.00',
+            'stock' => 5,
+            'express_enabled' => false,
+            'preparation_delay' => 'immediate',
+            'weight' => 500,
+            'weight_unit' => 'g',
+            'length_cm' => 10,
+            'width_cm' => 10,
+            'height_cm' => 10,
+        ])
+        ->assertRedirect(route('commercant.produits.create'))
+        ->assertSessionHasErrors('prix');
+
+        $this->assertDatabaseMissing('produits', [
+        'nom' => 'Produit gratuit non pris en charge',
+        ]);
+    }
+
+    public function test_merchant_cannot_update_a_product_to_a_free_price(): void
+    {
+        $merchant = User::factory()->create(['role' => 'commercant']);
+        $boutique = $this->createBoutique(['user_id' => $merchant->id]);
+        $produit = $this->createProduct($boutique);
+        $parent = Categorie::whereNull('parent_id')->firstOrFail();
+        $child = $parent->sousCategories()->firstOrFail();
+
+        $this->actingAs($merchant)
+        ->from(route('commercant.produits.edit', $produit))
+        ->put(route('commercant.produits.update', $produit), [
+            'nom' => $produit->nom,
+            'categorie_parent_id' => $parent->id,
+            'categorie_id' => $child->id,
+            'prix' => '0.00',
+            'stock' => 5,
+            'express_enabled' => false,
+            'preparation_delay' => 'immediate',
+            'weight' => 500,
+            'weight_unit' => 'g',
+            'length_cm' => 10,
+            'width_cm' => 10,
+            'height_cm' => 10,
+        ])
+        ->assertRedirect(route('commercant.produits.edit', $produit))
+        ->assertSessionHasErrors('prix');
+
+        $this->assertSame('12.50', $produit->fresh()->prix);
     }
 
     private function createBoutique(array $attributes = []): Boutique

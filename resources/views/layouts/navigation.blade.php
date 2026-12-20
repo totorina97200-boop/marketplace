@@ -561,6 +561,9 @@
                         <a href="{{ route('admin.contact.index') }}" class="ma-nav-link">
                             Gestion de la page Contact
                         </a>
+                        <a href="{{ route('admin.produits.index') }}" class="ma-nav-link">
+                            Produits et variantes
+                        </a>
                         <a href="{{ route('admin.livraisons.index') }}" class="ma-nav-link">
                             Livraisons
                         </a>
@@ -702,6 +705,9 @@
                 </a>
                 <a @click="open = false" href="{{ route('admin.contact.index') }}">
                     Gestion de la page Contact
+                </a>
+                <a @click="open = false" href="{{ route('admin.produits.index') }}">
+                    Produits et variantes
                 </a>
                 <a @click="open = false" href="{{ route('admin.livraisons.index') }}">
                     Collectes et colis

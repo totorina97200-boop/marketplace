@@ -3,9 +3,11 @@
 namespace App\Http\Controllers;
 
 use App\Models\Commande;
+use App\Services\LegalConsentService;
 use App\Services\DeliveryQuoteService;
 use Illuminate\Support\Carbon;
 use Illuminate\Contracts\View\View;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Http\RedirectResponse;
@@ -38,7 +40,7 @@ class PaiementController extends Controller
     /**
      * Afficher la page de paiement.
      */
-    public function create(Commande $commande)
+    public function create(Commande $commande, LegalConsentService $legalConsentService)
     {
         abort_unless($this->canAccessOrder($commande), 403);
         $detailsUrl = $this->detailsUrl($commande);
@@ -67,16 +69,40 @@ class PaiementController extends Controller
             'deliveryRate',
         ]);
 
-        return view('paiements.create', compact('commande'));
+        $termsVersion = $legalConsentService->currentVersion('terms_of_sale');
+
+        return view('paiements.create', compact('commande', 'termsVersion'));
     }
 
     /**
      * Créer ou retrouver la session de paiement Stripe.
      */
-    public function checkout(Commande $commande, DeliveryQuoteService $deliveryQuoteService)
+    public function checkout(
+        Request $request,
+        Commande $commande,
+        DeliveryQuoteService $deliveryQuoteService,
+        LegalConsentService $legalConsentService
+    )
     {
         abort_unless($this->canAccessOrder($commande), 403);
         $detailsUrl = $this->detailsUrl($commande);
+        $termsVersion = $legalConsentService->currentVersion('terms_of_sale');
+
+        if ($termsVersion === null) {
+            return redirect()
+                ->to($detailsUrl)
+                ->with('error', 'Le Centre juridique doit publier les conditions de vente avant tout paiement.');
+        }
+
+        $data = $request->validate([
+            'legal_terms_accepted' => ['required', 'accepted'],
+            'legal_terms_version_id' => ['required', 'integer'],
+        ]);
+        $legalConsentService->assertSubmittedVersion(
+            $data['legal_terms_version_id'],
+            $termsVersion,
+            'legal_terms_version_id'
+        );
 
         $verrou = Cache::lock(
             'paiement-commande-'.$commande->id,
@@ -104,6 +130,24 @@ class PaiementController extends Controller
                 return redirect()
                     ->to($detailsUrl)
                     ->with('error', 'Cette commande ne peut plus être payée.');
+            }
+
+            $legalConsentService->recordAcceptance(
+                $termsVersion,
+                $commande->user_id,
+                $commande->id,
+                'checkout'
+            );
+
+            $totalCentimes = (int) round((float) $commande->total * 100);
+
+            if (
+                $totalCentimes < 1 ||
+                $totalCentimes > (int) config('services.stripe.maximum_amount_minor')
+            ) {
+                return redirect()
+                    ->to($detailsUrl)
+                    ->with('error', 'Le montant dépasse le plafond pris en charge par Stripe.');
             }
 
             $secret = config('services.stripe.secret');
@@ -280,8 +324,7 @@ class PaiementController extends Controller
                             'eur'
                         ),
                         'product_data' => [
-                            'name' => $ligne->produit->nom
-                                ?? 'Produit MA MARKETPLACE',
+                            'name' => $ligne->designation(),
                         ],
                         'unit_amount' => $prixCentimes,
                     ],

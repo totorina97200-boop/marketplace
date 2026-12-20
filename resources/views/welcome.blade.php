@@ -1564,9 +1564,9 @@
                             href="{{ route('boutiques.show', $boutique->slug) }}"
                             class="shop-pill"
                         >
-                            @if($boutique->logo)
+                            @if($boutique->logo_url)
                                 <img
-                                    src="{{ asset('storage/' . $boutique->logo) }}"
+                                    src="{{ $boutique->logo_url }}"
                                     alt="Logo {{ $boutique->nom }}"
                                     class="shop-logo-image"
                                 >
@@ -1587,9 +1587,9 @@
                     @else
 
                         <span class="shop-pill">
-                            @if($boutique->logo)
+                            @if($boutique->logo_url)
                                 <img
-                                    src="{{ asset('storage/' . $boutique->logo) }}"
+                                    src="{{ $boutique->logo_url }}"
                                     alt="Logo {{ $boutique->nom }}"
                                     class="shop-logo-image"
                                 >
@@ -1730,10 +1730,10 @@
 
                         <div class="product-image-wrap">
 
-                            @if($produit->image)
+                            @if($produit->image_url)
 
                                 <img
-                                    src="{{ asset('storage/' . $produit->image) }}"
+                                    src="{{ $produit->image_url }}"
                                     alt="{{ $produit->nom }}"
                                     class="product-image"
                                 >
@@ -1764,7 +1764,7 @@
                             </p>
 
                             <div class="product-price">
-                                {{ number_format((float) $produit->prix, 2, ',', ' ') }} €
+                                {{ number_format($produit->startingPrice(), 2, ',', ' ') }} €
                             </div>
 
                             <div class="product-shop">
@@ -1778,37 +1778,24 @@
                                 Découvrir le produit
                             </a>
 
-                            @auth
-
-                                <form
-                                    action="{{ route('panier.ajouter', $produit->id) }}"
-                                    method="POST"
-                                >
-                                    @csrf
-
-                                    <button
-                                        type="submit"
-                                        class="product-add"
-                                        @if($produit->stock < 1) disabled @endif
-                                    >
-                                        @if($produit->stock > 0)
-                                            Ajouter au panier
-                                        @else
-                                            Rupture de stock
-                                        @endif
-                                    </button>
-                                </form>
-
-                            @else
-
-                                <a
-                                    href="{{ route('commandes.create', ['source' => 'direct']) }}"
-                                    class="product-login"
-                                >
-                                    Achat immédiat
+                            @if($produit->hasActiveVariants())
+                                <a href="{{ route('produits.show', $produit) }}" class="product-add">
+                                    Choisir une option
                                 </a>
-
-                            @endauth
+                            @else
+                                @auth
+                                    <form action="{{ route('panier.ajouter', $produit->id) }}" method="POST">
+                                        @csrf
+                                        <button type="submit" class="product-add" @if($produit->stock < 1) disabled @endif>
+                                            @if($produit->stock > 0) Ajouter au panier @else Rupture de stock @endif
+                                        </button>
+                                    </form>
+                                @else
+                                    <a href="{{ route('produits.show', $produit) }}" class="product-login">
+                                        Découvrir le produit
+                                    </a>
+                                @endauth
+                            @endif
 
                         </div>
 
@@ -1852,6 +1839,11 @@
         </p>
 
         <a href="{{ route('contact.show') }}" class="footer-contact">Nous contacter</a>
+        <nav class="mt-4 flex flex-wrap justify-center gap-4 text-sm">
+            <a href="{{ route('legal.index') }}">Informations juridiques</a>
+            <a href="{{ route('legal.data-requests.create') }}">Demandes relatives aux données</a>
+            <a href="{{ route('preferences.cookies') }}">Préférences cookies</a>
+        </nav>
 
         <div class="footer-bottom">
             © {{ date('Y') }} LeGrandMarché — Tous droits réservés.
@@ -1860,6 +1852,7 @@
     </footer>
 
 </div>
+    @include('components.cookie-consent-banner')
     <script>
         document.querySelectorAll('[data-promo-carousel]').forEach((carousel) => {
             const slides = Array.from(carousel.querySelectorAll('[data-promo-slide]'));

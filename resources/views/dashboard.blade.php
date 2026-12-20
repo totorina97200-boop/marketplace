@@ -602,6 +602,10 @@
                             Gestion des catégories
                         </a>
 
+                        <a href="{{ route('admin.produits.index') }}" class="dashboard-button button-outline">
+                            Produits et variantes
+                        </a>
+
                         <a href="{{ route('admin.boutiques.index') }}" class="dashboard-button button-outline">
                             Boutiques et spécialités
                         </a>

@@ -95,10 +95,49 @@
                     <x-input-error :messages="$errors->get('password_confirmation')" class="mt-2" />
                 </div>
 
+                @if($termsVersion && $privacyVersion)
+                    <input type="hidden" name="terms_version_id" value="{{ $termsVersion->id }}">
+                    <input type="hidden" name="privacy_version_id" value="{{ $privacyVersion->id }}">
+
+                    <fieldset class="mt-6 space-y-4 rounded-lg border border-gray-200 p-4">
+                        <legend class="px-2 text-sm font-semibold">Documents applicables</legend>
+                        <label class="flex items-start gap-3 text-sm text-gray-700">
+                            <input type="checkbox" name="terms_accepted" value="1" required @checked(old('terms_accepted'))>
+                            <span>
+                                J’accepte la version publiée des
+                                <a href="{{ route('legal.versions.show', ['slug' => $termsVersion->document->slug, 'version' => $termsVersion->version_number]) }}">
+                                    conditions de vente (v{{ $termsVersion->version_number }})
+                                </a>.
+                            </span>
+                        </label>
+                        <x-input-error :messages="$errors->get('terms_accepted')" />
+                        <label class="flex items-start gap-3 text-sm text-gray-700">
+                            <input type="checkbox" name="privacy_accepted" value="1" required @checked(old('privacy_accepted'))>
+                            <span>
+                                Je confirme avoir pris connaissance de la version publiée de la
+                                <a href="{{ route('legal.versions.show', ['slug' => $privacyVersion->document->slug, 'version' => $privacyVersion->version_number]) }}">
+                                    politique de confidentialité (v{{ $privacyVersion->version_number }})
+                                </a>.
+                            </span>
+                        </label>
+                        <x-input-error :messages="$errors->get('privacy_accepted')" />
+                    </fieldset>
+
+                    <label class="mt-4 flex items-start gap-3 text-sm text-gray-700">
+                        <input type="checkbox" name="marketing_consent" value="1" @checked(old('marketing_consent'))>
+                        <span>J’accepte séparément de recevoir des communications marketing. Ce choix est facultatif et modifiable.</span>
+                    </label>
+                @else
+                    <p class="mt-6 rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
+                        L’inscription est suspendue : les documents applicables ne sont pas publiés. Aucun document manquant n’est présenté comme accepté ou validé.
+                    </p>
+                @endif
+
                 <!-- Bouton inscription -->
                 <div class="mt-7">
                     <button
                         type="submit"
+                        @disabled(! $termsVersion || ! $privacyVersion)
                         class="w-full bg-[#76533b] hover:bg-[#5c402d] text-white font-bold py-3 rounded-lg transition duration-200"
                     >
                         Créer mon compte

@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Commande;
 use App\Models\Produit;
+use App\Models\ProduitVariante;
 use Illuminate\Support\Facades\DB;
 
 class StockCommandeService
@@ -39,6 +40,13 @@ class StockCommandeService
             foreach ($commandeFraiche->lignes as $ligne) {
                 Produit::whereKey($ligne->produit_id)
                     ->increment('stock', $ligne->quantite);
+
+                if ($ligne->produit_variante_id !== null) {
+                    ProduitVariante::query()
+                        ->whereKey($ligne->produit_variante_id)
+                        ->where('produit_id', $ligne->produit_id)
+                        ->increment('stock', $ligne->quantite);
+                }
             }
 
             return true;

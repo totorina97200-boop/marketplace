@@ -66,6 +66,45 @@ class PublicStorageConfigurationTest extends TestCase
         $this->assertSame('https://standard-endpoint.example', $publicDisk['endpoint']);
     }
 
+    public function test_private_disk_defaults_to_local_storage(): void
+    {
+        $filesystems = $this->loadFilesystemsConfiguration([], ['PRIVATE_DISK_DRIVER']);
+
+        $privateDisk = $filesystems['disks']['private'];
+
+        $this->assertSame('local', $privateDisk['driver']);
+        $this->assertSame(storage_path('app/private/billing'), $privateDisk['root']);
+    }
+
+    public function test_private_disk_can_use_cloud_s3_with_private_visibility(): void
+    {
+        $filesystems = $this->loadFilesystemsConfiguration([
+            'PRIVATE_DISK_DRIVER' => 's3',
+            'AWS_ACCESS_KEY_ID' => 'test-private-access-key',
+            'AWS_SECRET_ACCESS_KEY' => 'test-private-secret-key',
+            'AWS_REGION' => 'private-region',
+            'AWS_BUCKET' => 'private-bucket',
+            'AWS_ENDPOINT_URL' => 'https://private-objects.example',
+            'AWS_URL' => 'https://public-cdn.example',
+        ]);
+
+        $privateDisk = $filesystems['disks']['private'];
+
+        $this->assertSame('s3', $privateDisk['driver']);
+        $this->assertSame('test-private-access-key', $privateDisk['key']);
+        $this->assertSame('test-private-secret-key', $privateDisk['secret']);
+        $this->assertSame('private-region', $privateDisk['region']);
+        $this->assertSame('private-bucket', $privateDisk['bucket']);
+        $this->assertSame('https://private-objects.example', $privateDisk['endpoint']);
+        $this->assertNull($privateDisk['url']);
+        $this->assertSame('private', $privateDisk['visibility']);
+
+        $command = new Command('PutObject', ['ACL' => 'public-read']);
+        $privateDisk['options']['before_upload']($command);
+
+        $this->assertFalse($command->hasParam('ACL'));
+    }
+
     /**
      * @param  array<string, string>  $environment
      * @param  array<int, string>  $unset

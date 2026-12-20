@@ -62,7 +62,7 @@ class CommissionService
     {
         $taux = $this->tauxCommission();
 
-        $groupes = collect($lignes)->groupBy('boutique_id');
+        $groupes = collect($lignes)->groupBy('boutique_id')->sortKeys();
 
         $montantsBruts = [];
 

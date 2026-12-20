@@ -11,10 +11,12 @@ use Database\Seeders\CategorieSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
 use Tests\TestCase;
+use Tests\Support\CreatesPublishedLegalDocuments;
 
 class CategoryMarketplaceTest extends TestCase
 {
     use RefreshDatabase;
+    use CreatesPublishedLegalDocuments;
 
     protected function setUp(): void
     {
@@ -173,6 +175,7 @@ class CategoryMarketplaceTest extends TestCase
         $user = User::factory()->create();
         $admin = User::factory()->create(['role' => 'admin']);
         $specialite = Categorie::where('nom', 'Vêtements femme')->firstOrFail();
+        $merchantTerms = $this->publishLegalDocument('merchant_terms');
 
         $this->actingAs($user)
             ->post(route('commercant.demande.store'), [
@@ -184,6 +187,8 @@ class CategoryMarketplaceTest extends TestCase
                 'type_boutique' => 'artisan',
                 'categorie_boutique' => 'Mode et accessoires',
                 'specialites' => [$specialite->id],
+                'merchant_terms_accepted' => '1',
+                'merchant_terms_version_id' => $merchantTerms->id,
             ])
             ->assertRedirect(route('commercant.demande'));
 

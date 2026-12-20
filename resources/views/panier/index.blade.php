@@ -59,11 +59,21 @@
                                 <div>
                                     <h3 class="text-lg font-bold" style="color: #ffffff;">
                                         {{ $article['nom'] }}
+                                        @if($article['variante_nom'])
+                                            — {{ $article['variante_nom'] }}
+                                        @endif
                                     </h3>
+                                    @if($article['variante_sku'])
+                                        <p class="mt-1 text-sm" style="color:#aaa;">SKU : {{ $article['variante_sku'] }}</p>
+                                    @endif
 
                                     <p class="mt-2" style="color: #bbbbbb;">
                                         Prix unitaire :
-                                        {{ number_format($article['prix'], 2, ',', ' ') }} €
+                                        @if($article['prix'] !== null)
+                                            {{ number_format($article['prix'], 2, ',', ' ') }} €
+                                        @else
+                                            À sélectionner
+                                        @endif
                                     </p>
 
                                     <p style="color: #bbbbbb;">
@@ -72,13 +82,29 @@
 
                                     <p class="font-bold mt-2" style="color: #bd984e;">
                                         Sous-total :
-                                        {{ number_format($article['prix'] * $article['quantite'], 2, ',', ' ') }} €
+                                        @if($article['prix'] !== null)
+                                            {{ number_format($article['prix'] * $article['quantite'], 2, ',', ' ') }} €
+                                        @else
+                                            —
+                                        @endif
                                     </p>
+                                    @if($article['variante_requise'])
+                                        <p class="mt-2 text-sm" style="color:#f3d58b;">
+                                            Choisis une variante sur la fiche produit avant de commander.
+                                        </p>
+                                        <a href="{{ route('produits.show', $article['id']) }}" style="color:#bd984e;">
+                                            Choisir une variante
+                                        </a>
+                                    @elseif(!$article['disponible'])
+                                        <p class="mt-2 text-sm" style="color:#ffaaaa;">
+                                            Stock insuffisant ou produit indisponible.
+                                        </p>
+                                    @endif
                                 </div>
 
                                 <div class="flex flex-wrap items-center gap-3">
 
-                                    <form action="{{ route('panier.modifier', $article['id']) }}"
+                                    <form action="{{ route('panier.modifier', $article['basket_key']) }}"
                                           method="POST"
                                           class="flex items-center gap-2">
                                         @csrf
@@ -89,8 +115,9 @@
                                             name="quantite"
                                             value="{{ $article['quantite'] }}"
                                             min="1"
-                                            max="{{ $article['stock'] }}"
+                                            max="{{ min(99, max(1, (int) $article['stock'])) }}"
                                             required
+                                            @disabled($article['variante_requise'])
                                             class="w-20 rounded-lg"
                                             style="background: #111111; color: #ffffff; border: 1px solid #555555;"
                                         >
@@ -102,7 +129,7 @@
                                         </button>
                                     </form>
 
-                                    <form action="{{ route('panier.supprimer', $article['id']) }}"
+                                    <form action="{{ route('panier.supprimer', $article['basket_key']) }}"
                                           method="POST"
                                           onsubmit="return confirm('Veux-tu vraiment supprimer ce produit du panier ?')">
                                         @csrf
@@ -135,11 +162,17 @@
                             Vérifie ton panier avant de confirmer ta commande.
                         </p>
 
-                        <a href="{{ route('commandes.create', ['source' => 'cart']) }}"
-                           class="inline-block mt-5 px-7 py-3 rounded-xl font-bold transition"
-                           style="background: #bd984e; color: #111111;">
-                            Passer commande →
-                        </a>
+                        @if($panierValide)
+                            <a href="{{ route('commandes.create', ['source' => 'cart']) }}"
+                               class="inline-block mt-5 px-7 py-3 rounded-xl font-bold transition"
+                               style="background: #bd984e; color: #111111;">
+                                Passer commande →
+                            </a>
+                        @else
+                            <p class="mt-5 text-sm" style="color:#f3d58b;">
+                                Corrige les options et disponibilités avant de continuer.
+                            </p>
+                        @endif
                     </div>
 
                 @else

@@ -234,8 +234,29 @@
                             </p>
                         </div>
 
+                        @if($merchantTermsVersion)
+                            <input type="hidden" name="merchant_terms_version_id" value="{{ $merchantTermsVersion->id }}">
+                            <label class="mb-6 flex items-start gap-3 text-sm text-gray-300">
+                                <input type="checkbox" name="merchant_terms_accepted" value="1" required @checked(old('merchant_terms_accepted'))>
+                                <span>
+                                    J’accepte la version publiée des conditions commerçants
+                                    <a href="{{ route('legal.versions.show', [
+                                        'slug' => $merchantTermsVersion->document->slug,
+                                        'version' => $merchantTermsVersion->version_number,
+                                    ]) }}">
+                                        (v{{ $merchantTermsVersion->version_number }})
+                                    </a>.
+                                </span>
+                            </label>
+                        @else
+                            <p class="mb-6 rounded-xl border border-amber-700 p-4 text-sm text-amber-200">
+                                Cette demande est indisponible : aucune version applicable des conditions commerçants n’a été publiée.
+                            </p>
+                        @endif
+
                         <button
                             type="submit"
+                            @disabled(! $merchantTermsVersion)
                             class="w-full px-6 py-4 rounded-xl text-white font-bold"
                             style="background: #bd984e;color:#111;">
                             Envoyer ma demande →

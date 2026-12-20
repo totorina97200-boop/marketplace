@@ -123,5 +123,7 @@
 
     </div>
 
+    @include('components.cookie-consent-banner')
+
 </body>
 </html>

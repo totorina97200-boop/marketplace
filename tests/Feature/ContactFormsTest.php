@@ -14,12 +14,14 @@ use Database\Seeders\CategorieSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Notification;
+use Tests\Support\CreatesPublishedLegalDocuments;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 
 class ContactFormsTest extends TestCase
 {
     use RefreshDatabase;
+    use CreatesPublishedLegalDocuments;
 
     protected function setUp(): void
     {
@@ -245,6 +247,7 @@ class ContactFormsTest extends TestCase
 
     public function test_merchant_application_requires_a_structured_shop_address(): void
     {
+        $merchantTerms = $this->publishLegalDocument('merchant_terms');
         $merchantApplicant = User::factory()->create();
         $specialty = Categorie::where('nom', 'Bijoux faits main')->firstOrFail();
 
@@ -255,6 +258,8 @@ class ContactFormsTest extends TestCase
                 'type_boutique' => 'artisan',
                 'categorie_boutique' => 'Artisanat et créations',
                 'specialites' => [$specialty->id],
+                'merchant_terms_accepted' => '1',
+                'merchant_terms_version_id' => $merchantTerms->id,
             ])
             ->assertSessionHasErrors([
                 'address_line_1',

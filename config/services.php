@@ -30,9 +30,21 @@ return [
         'webhook_secret' => env('STRIPE_WEBHOOK_SECRET'),
         'currency' => env('STRIPE_CURRENCY', 'eur'),
         'platform_fee_percent' => (float) env('STRIPE_PLATFORM_FEE_PERCENT', 10),
+        'maximum_amount_minor' => 99_999_999,
 
         // Pays légal de la plateforme : à configurer après vérification.
         'connect_country' => env('STRIPE_CONNECT_COUNTRY'),
+    ],
+
+    'cj' => [
+        'enabled' => (bool) env('CJ_API_ENABLED', false),
+        'base_url' => env('CJ_API_BASE_URL', 'https://developers.cjdropshipping.com/api2.0/v1'),
+        'api_key' => env('CJ_API_KEY'),
+        'image_hosts' => [
+            'cf.cjdropshipping.com',
+            'oss-cf.cjdropshipping.com',
+            'cc-west-usa.oss-us-west-1.aliyuncs.com',
+        ],
     ],
 
     'delivery' => [

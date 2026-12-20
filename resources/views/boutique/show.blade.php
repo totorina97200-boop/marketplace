@@ -413,9 +413,9 @@
 
         <div class="shop-logo">
 
-            @if($boutique->logo)
+            @if($boutique->logo_url)
                 <img
-                    src="{{ asset('storage/' . $boutique->logo) }}"
+                    src="{{ $boutique->logo_url }}"
                     alt="Logo {{ $boutique->nom }}"
                 >
             @else
@@ -518,10 +518,10 @@
 
                         <div class="product-image-wrap">
 
-                            @if($produit->image)
+                            @if($produit->image_url)
 
                                 <img
-                                    src="{{ asset('storage/' . $produit->image) }}"
+                                    src="{{ $produit->image_url }}"
                                     alt="{{ $produit->nom }}"
                                     class="product-image"
                                 >
@@ -552,7 +552,7 @@
                             </p>
 
                             <div class="product-price">
-                                {{ number_format((float) $produit->prix, 2, ',', ' ') }} €
+                                {{ number_format($produit->startingPrice(), 2, ',', ' ') }} €
                             </div>
 
                             <a
@@ -562,9 +562,15 @@
                                 Découvrir le produit
                             </a>
 
-                            @if($produit->stock > 0)
+                            @if($produit->availableStock() > 0)
 
-                                @auth
+                                @if($produit->hasActiveVariants())
+                                    <a href="{{ route('produits.show', $produit) }}" class="add-button">
+                                        Choisir une option
+                                    </a>
+                                @else
+
+                                    @auth
 
                                     <!-- AJOUTER AU PANIER -->
 
@@ -592,7 +598,7 @@
                                         </button>
                                     </form>
 
-                                @else
+                                    @else
 
                                     <a
                                         href="{{ route('login') }}"
@@ -601,7 +607,8 @@
                                         Se connecter pour acheter
                                     </a>
 
-                                @endauth
+                                    @endauth
+                                @endif
 
                             @else
 

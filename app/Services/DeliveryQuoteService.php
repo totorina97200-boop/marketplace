@@ -155,6 +155,8 @@ class DeliveryQuoteService
 
         $communeKey = mb_strtolower(trim($commune));
         $now = now(config('services.delivery.timezone', 'America/Martinique'));
+        $deliveryDayStartUtc = $now->copy()->startOfDay()->utc();
+        $deliveryDayEndUtc = $deliveryDayStartUtc->copy()->addDay();
         $weekday = $now->dayOfWeekIso;
         $rates = DeliveryRate::query()
             ->with('supplements')
@@ -167,6 +169,7 @@ class DeliveryQuoteService
             ->where('min_quantity', '<=', $quantity)
             ->where('max_quantity', '>=', $quantity)
             ->orderBy('id')
+            ->lockForUpdate()
             ->get()
             ->filter(fn (DeliveryRate $rate) => $this->matchesCommune($rate, $communeKey))
             ->sort(function (DeliveryRate $left, DeliveryRate $right) use ($communeKey): int {
@@ -216,7 +219,8 @@ class DeliveryQuoteService
             }
 
             $usedCapacityQuery = $rate->commandes()
-                ->whereDate('created_at', $now->toDateString())
+                ->where('commandes.created_at', '>=', $deliveryDayStartUtc)
+                ->where('commandes.created_at', '<', $deliveryDayEndUtc)
                 ->whereNotIn('statut_paiement', ['expire', 'rembourse', 'annulee']);
 
             if ($excludeOrderId !== null) {

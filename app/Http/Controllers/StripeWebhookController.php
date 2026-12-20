@@ -8,9 +8,12 @@ use App\Models\DeliveryEvent;
 use App\Models\StripeWebhookEvent;
 use App\Notifications\CommandeEnregistree;
 use App\Notifications\NouvelleCommandeCommercant;
+use App\Services\CjSupplierOrderApprovalService;
 use App\Services\FactureService;
+use App\Services\StripeFinancialEventService;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
@@ -21,7 +24,12 @@ use UnexpectedValueException;
 
 class StripeWebhookController extends Controller
 {
-    public function handle(Request $request, FactureService $factureService)
+    public function handle(
+        Request $request,
+        FactureService $factureService,
+        StripeFinancialEventService $financialEventService,
+        CjSupplierOrderApprovalService $cjOrderApprovalService
+    ): Response
     {
         $payload = $request->getContent();
         $signature = $request->header('Stripe-Signature');
@@ -72,11 +80,28 @@ class StripeWebhookController extends Controller
             return response('Mode Stripe incorrect.', 400);
         }
 
-        // Traiter uniquement les événements de paiement confirmés.
-        if (! in_array($event->type, [
+        $checkoutEvent = in_array($event->type, [
             'checkout.session.completed',
             'checkout.session.async_payment_succeeded',
-        ], true)) {
+        ], true);
+        $financialEvent = in_array($event->type, [
+            'charge.succeeded',
+            'charge.updated',
+            'refund.created',
+            'refund.updated',
+            'refund.failed',
+            'charge.refunded',
+            'dispute.created',
+            'dispute.updated',
+            'dispute.closed',
+            'charge.dispute.created',
+            'charge.dispute.updated',
+            'charge.dispute.closed',
+            'charge.dispute.funds_withdrawn',
+            'charge.dispute.funds_reinstated',
+        ], true);
+
+        if (! $checkoutEvent && ! $financialEvent) {
             return response('Evenement ignore.', 200);
         }
 
@@ -86,7 +111,7 @@ class StripeWebhookController extends Controller
 
         $session = $event->data->object;
 
-        if (($session->payment_status ?? null) !== 'paid') {
+        if ($checkoutEvent && ($session->payment_status ?? null) !== 'paid') {
             return response('Paiement non confirme.', 200);
         }
 
@@ -146,7 +171,16 @@ class StripeWebhookController extends Controller
         }
 
         try {
-            $reponse = $this->traiterPaiement($session, $factureService);
+            if ($checkoutEvent) {
+                $reponse = $this->traiterPaiement(
+                    $session,
+                    $factureService,
+                    $cjOrderApprovalService
+                );
+            } else {
+                $financialEventService->process($event);
+                $reponse = response('Événement financier traité.', 200);
+            }
 
             if (
                 $reponse->getStatusCode() >= 200 &&
@@ -187,7 +221,11 @@ class StripeWebhookController extends Controller
         }
     }
 
-    private function traiterPaiement($session, FactureService $factureService)
+    private function traiterPaiement(
+        $session,
+        FactureService $factureService,
+        CjSupplierOrderApprovalService $cjOrderApprovalService
+    ): Response
     {
         $commandeId = $session->metadata->commande_id ?? null;
 
@@ -210,7 +248,8 @@ class StripeWebhookController extends Controller
         $resultat = DB::transaction(function () use (
             $commandeId,
             $session,
-            $paymentIntent
+            $paymentIntent,
+            $cjOrderApprovalService
         ) {
             $commande = Commande::with([
                 'utilisateur',
@@ -285,6 +324,7 @@ class StripeWebhookController extends Controller
             }
 
             $commande->refresh();
+            $cjOrderApprovalService->recordPaidOrder($commande);
 
             $commande->paiementsBoutiques()->update([
                 'statut_paiement' => 'paye',

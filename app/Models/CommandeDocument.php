@@ -9,6 +9,7 @@ class CommandeDocument extends Model
 {
     protected $fillable = [
         'commande_id',
+        'package_id',
         'facture_id',
         'boutique_id',
         'uploaded_by',
@@ -29,6 +30,11 @@ class CommandeDocument extends Model
     public function commande(): BelongsTo
     {
         return $this->belongsTo(Commande::class);
+    }
+
+    public function package(): BelongsTo
+    {
+        return $this->belongsTo(DeliveryPackage::class, 'package_id');
     }
 
     public function facture(): BelongsTo
