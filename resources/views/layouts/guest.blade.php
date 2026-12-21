@@ -124,6 +124,11 @@
         <p class="text-xs mt-6">
             © {{ date('Y') }} {{ config('app.name') }}. Tous droits réservés.
         </p>
+        <nav class="mt-4 flex flex-wrap justify-center gap-4 text-xs" aria-label="Documents juridiques publiés">
+            @foreach($publishedLegalDocuments as $legalDocument)
+                <a href="{{ route('legal.show', $legalDocument->slug) }}">{{ $legalDocument->title }}</a>
+            @endforeach
+        </nav>
 
     </div>
 

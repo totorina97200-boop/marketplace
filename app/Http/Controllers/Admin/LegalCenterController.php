@@ -11,6 +11,7 @@ use App\Models\LegalDocument;
 use App\Models\LegalDocumentEvent;
 use App\Models\LegalDocumentVersion;
 use App\Models\MarketingConsent;
+use App\Models\SiteConfiguration;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -22,6 +23,7 @@ class LegalCenterController extends Controller
 {
     public function index(): View
     {
+        $siteConfiguration = SiteConfiguration::current()->load('legalProfileVerifier');
         $documents = LegalDocument::query()
             ->with(['versions.creator', 'versions.publisher', 'versions.events.actor'])
             ->orderBy('document_type')
@@ -52,10 +54,18 @@ class LegalCenterController extends Controller
             'merchant_terms' => 'Conditions commerçants',
             'cookies_policy' => 'Politique de cookies',
             'returns_policy' => 'Retours et remboursements',
+            'delivery_policy' => 'Livraison',
+            'payment_commissions' => 'Paiements et commissions',
         ];
         $availableTypes = array_diff_key($typeLabels, $documents->keyBy('document_type')->all());
+        $legalProfileMissing = array_values(array_filter(
+            SiteConfiguration::LEGAL_PROFILE_FIELDS,
+            fn (string $field): bool => blank($siteConfiguration->{$field})
+        ));
 
         return view('admin.legal.index', compact(
+            'siteConfiguration',
+            'legalProfileMissing',
             'documents',
             'acceptances',
             'marketingConsents',
@@ -130,6 +140,120 @@ class LegalCenterController extends Controller
         return back()->with('success', 'Le nouveau brouillon est enregistré; les versions antérieures restent intactes.');
     }
 
+    public function updateDraft(Request $request, LegalDocumentVersion $version): RedirectResponse
+    {
+        $data = $request->validate([
+            'content' => ['nullable', 'string', 'max:200000'],
+        ]);
+
+        DB::transaction(function () use ($data, $version): void {
+            $lockedVersion = LegalDocumentVersion::query()
+                ->whereKey($version->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($lockedVersion->status !== 'draft') {
+                throw ValidationException::withMessages([
+                    'version' => 'Seul un brouillon peut être modifié. Les versions publiées restent immuables.',
+                ]);
+            }
+
+            $content = $data['content'] ?? null;
+
+            if ($lockedVersion->content === $content) {
+                return;
+            }
+
+            $lockedVersion->update(['content' => $content]);
+            $lockedVersion->events()->create([
+                'action' => 'draft_updated',
+                'actor_id' => auth()->id(),
+                'metadata' => [
+                    'content_characters' => mb_strlen((string) $content),
+                    'content_sha256' => hash('sha256', (string) $content),
+                ],
+                'created_at' => now(),
+            ]);
+        });
+
+        return back()->with('success', 'Le brouillon est mis à jour; son historique conserve l’acteur et la révision.');
+    }
+
+    public function updateLegalProfile(Request $request): RedirectResponse
+    {
+        $rules = array_fill_keys(SiteConfiguration::LEGAL_PROFILE_FIELDS, ['nullable', 'string', 'max:2000']);
+        $rules['legal_profile_confirmed'] = ['nullable', 'boolean'];
+        $data = $request->validate($rules);
+        $confirmed = $request->boolean('legal_profile_confirmed');
+        SiteConfiguration::current();
+
+        DB::transaction(function () use ($data, $confirmed): void {
+            $settings = SiteConfiguration::query()
+                ->whereKey(1)
+                ->lockForUpdate()
+                ->firstOrFail();
+            $profileValues = [];
+
+            foreach (SiteConfiguration::LEGAL_PROFILE_FIELDS as $field) {
+                if (! array_key_exists($field, $data)) {
+                    $profileValues[$field] = $settings->{$field};
+
+                    continue;
+                }
+
+                $value = trim((string) $data[$field]);
+                $profileValues[$field] = $value === '' ? null : $value;
+            }
+
+            if ($confirmed && collect($profileValues)->contains(fn ($value): bool => blank($value))) {
+                throw ValidationException::withMessages([
+                    'legal_profile_confirmed' => 'Complète chaque donnée juridique ou renseigne son absence uniquement après vérification humaine avant de confirmer le profil.',
+                ]);
+            }
+
+            $changedFields = array_values(array_filter(
+                SiteConfiguration::LEGAL_PROFILE_FIELDS,
+                fn (string $field): bool => $settings->{$field} !== $profileValues[$field]
+            ));
+            $previousVerification = [
+                $settings->legal_profile_verified_at?->toIso8601String(),
+                $settings->legal_profile_verified_by,
+            ];
+
+            $settings->fill($profileValues);
+            $settings->legal_profile_verified_at = $confirmed ? now() : null;
+            $settings->legal_profile_verified_by = $confirmed ? auth()->id() : null;
+            $settings->save();
+            $verificationChanged = $previousVerification !== [
+                $settings->legal_profile_verified_at?->toIso8601String(),
+                $settings->legal_profile_verified_by,
+            ];
+
+            if ($changedFields !== [] || $verificationChanged || $confirmed) {
+                $settings->events()->create([
+                    'actor_id' => auth()->id(),
+                    'changed_fields' => array_values(array_unique(array_merge(
+                        $changedFields,
+                        $verificationChanged || $confirmed ? ['legal_profile_verification'] : []
+                    ))),
+                    'snapshot' => [
+                        'legal_profile_field_names' => SiteConfiguration::LEGAL_PROFILE_FIELDS,
+                        'legal_profile_verified_at' => $settings->legal_profile_verified_at?->toIso8601String(),
+                        'legal_profile_verified_by' => $settings->legal_profile_verified_by,
+                    ],
+                    'created_at' => now(),
+                ]);
+            }
+        });
+
+        return back()->with(
+            'success',
+            $confirmed
+                ? 'Le profil juridique est enregistré et marqué comme vérifié par votre compte. Cette confirmation ne remplace pas un avis juridique.'
+                : 'Le profil juridique est enregistré comme non vérifié; les publications restent bloquées.'
+        );
+    }
+
     public function preview(LegalDocumentVersion $version): View
     {
         $version->load(['document', 'creator', 'events.actor']);
@@ -140,10 +264,28 @@ class LegalCenterController extends Controller
     public function publish(Request $request, LegalDocumentVersion $version): RedirectResponse
     {
         $data = $request->validate([
-            'effective_at' => ['required', 'date'],
+            'effective_at' => ['required', 'date', 'after_or_equal:now'],
+            'human_review_confirmed' => ['required', 'accepted'],
         ]);
 
         DB::transaction(function () use ($data, $version): void {
+            $siteConfiguration = SiteConfiguration::query()
+                ->whereKey(1)
+                ->lockForUpdate()
+                ->first();
+
+            if (
+                $siteConfiguration === null
+                || $siteConfiguration->legal_profile_verified_at === null
+                || $siteConfiguration->legal_profile_verified_by === null
+                || collect(SiteConfiguration::LEGAL_PROFILE_FIELDS)
+                    ->contains(fn (string $field): bool => blank($siteConfiguration->{$field}))
+            ) {
+                throw ValidationException::withMessages([
+                    'legal_profile' => 'Renseigne et vérifie le profil juridique dans le Centre juridique avant toute publication.',
+                ]);
+            }
+
             $lockedVersion = LegalDocumentVersion::query()
                 ->whereKey($version->id)
                 ->lockForUpdate()
@@ -164,7 +306,12 @@ class LegalCenterController extends Controller
             $lockedVersion->events()->create([
                 'action' => 'published',
                 'actor_id' => auth()->id(),
-                'metadata' => ['effective_at' => $data['effective_at']],
+                'metadata' => [
+                    'effective_at' => $data['effective_at'],
+                    'human_review_confirmed' => true,
+                    'legal_profile_verified_at' => $siteConfiguration->legal_profile_verified_at->toIso8601String(),
+                    'legal_profile_verified_by' => $siteConfiguration->legal_profile_verified_by,
+                ],
                 'created_at' => now(),
             ]);
         });

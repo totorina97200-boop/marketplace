@@ -525,6 +525,9 @@
                 </a>
                 <nav class="mt-4 flex flex-wrap justify-center gap-4 text-sm">
                     <a href="{{ route('legal.index') }}">Informations juridiques</a>
+                    @foreach($publishedLegalDocuments as $legalDocument)
+                        <a href="{{ route('legal.show', $legalDocument->slug) }}">{{ $legalDocument->title }}</a>
+                    @endforeach
                     <a href="{{ route('legal.data-requests.create') }}">Demandes relatives aux données</a>
                     <a href="{{ route('preferences.cookies') }}">Préférences cookies</a>
                     @auth

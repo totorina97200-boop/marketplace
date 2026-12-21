@@ -557,6 +557,9 @@
                         <a href="{{ route('admin.site-configuration.index') }}" class="ma-nav-link">
                             Configuration générale
                         </a>
+                        <a href="{{ route('admin.legal.index') }}" class="ma-nav-link">
+                            Gestion juridique
+                        </a>
                         <a href="{{ route('admin.users.index') }}" class="ma-nav-link">
                             Gestion des utilisateurs
                         </a>
@@ -710,6 +713,9 @@
 
                 <a @click="open = false" href="{{ route('admin.site-configuration.index') }}">
                     Configuration générale
+                </a>
+                <a @click="open = false" href="{{ route('admin.legal.index') }}">
+                    Gestion juridique
                 </a>
                 <a @click="open = false" href="{{ route('admin.users.index') }}">
                     Gestion des utilisateurs

@@ -14,6 +14,7 @@ use App\Models\DeliveryPackageLine;
 use App\Models\DeliveryRate;
 use App\Models\DeliveryRateSupplement;
 use App\Models\DeliverySetting;
+use App\Models\LegalAcceptance;
 use App\Models\LigneCommande;
 use App\Models\PaiementBoutique;
 use App\Models\Produit;
@@ -686,6 +687,7 @@ class DeliveryWorkflowTest extends TestCase
     public function test_checkout_sends_the_exact_stored_product_and_delivery_total_to_stripe(): void
     {
         [$customer, $commande] = $this->checkoutOrder();
+        $legalFields = $this->legalCheckoutFields();
         $lineItems = null;
         $checkoutParameters = null;
         $stripeClient = \Mockery::mock(\Stripe\HttpClient\ClientInterface::class);
@@ -721,7 +723,7 @@ class DeliveryWorkflowTest extends TestCase
 
         try {
             $this->actingAs($customer)
-                ->post(route('paiements.checkout', $commande), $this->legalCheckoutFields())
+                ->post(route('paiements.checkout', $commande), $legalFields)
                 ->assertRedirect('https://checkout.stripe.com/c/pay/cs_test_shipping_total');
         } finally {
             \Stripe\ApiRequestor::setHttpClient(null);
@@ -757,6 +759,12 @@ class DeliveryWorkflowTest extends TestCase
             $checkoutParameters['cancel_url']
         );
         $this->assertSame('cs_test_shipping_total', $commande->fresh()->stripe_checkout_session_id);
+        $acceptance = LegalAcceptance::query()->sole();
+        $this->assertSame($legalFields['legal_terms_version_id'], $acceptance->legal_document_version_id);
+        $this->assertSame($customer->id, $acceptance->user_id);
+        $this->assertSame($commande->id, $acceptance->commande_id);
+        $this->assertSame('checkout', $acceptance->purpose);
+        $this->assertNotNull($acceptance->accepted_at);
     }
 
     public function test_checkout_rejects_a_changed_delivery_total_before_creating_a_stripe_session(): void

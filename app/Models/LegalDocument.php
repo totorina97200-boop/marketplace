@@ -15,6 +15,8 @@ class LegalDocument extends Model
         'merchant_terms',
         'cookies_policy',
         'returns_policy',
+        'delivery_policy',
+        'payment_commissions',
     ];
 
     protected $fillable = [
@@ -27,6 +29,17 @@ class LegalDocument extends Model
     public function versions(): HasMany
     {
         return $this->hasMany(LegalDocumentVersion::class)->orderByDesc('version_number');
+    }
+
+    public function publicVersions(): HasMany
+    {
+        return $this->hasMany(LegalDocumentVersion::class)
+            ->where('status', 'published')
+            ->whereNotNull('published_at')
+            ->whereNotNull('effective_at')
+            ->where('effective_at', '<=', now())
+            ->orderByDesc('effective_at')
+            ->orderByDesc('version_number');
     }
 
     public function creator(): BelongsTo

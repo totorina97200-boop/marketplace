@@ -17,6 +17,59 @@
             @endif
 
             <section class="rounded-xl border border-gray-700 bg-gray-900 p-6">
+                <h1 class="text-2xl font-bold text-white">Identité juridique et validation humaine</h1>
+                <p class="mt-2 text-sm text-gray-300">
+                    Les valeurs sont chiffrées en base. Renseigne uniquement des informations vérifiées par une personne autorisée; ne complète pas les champs par supposition.
+                </p>
+                @if($legalProfileMissing !== [])
+                    <div class="mt-4 rounded border border-amber-700 p-4 text-amber-100" role="alert">
+                        Profil incomplet — ces éléments doivent être renseignés et vérifiés avant publication :
+                        <ul class="mt-2 list-inside list-disc">
+                            @foreach($legalProfileMissing as $field)
+                                <li>{{ str($field)->replace('legal_', '')->replace('_', ' ')->title() }}</li>
+                            @endforeach
+                        </ul>
+                    </div>
+                @elseif($siteConfiguration->legal_profile_verified_at)
+                    <p class="mt-4 rounded border border-green-800 p-4 text-green-200">
+                        Profil vérifié par {{ $siteConfiguration->legalProfileVerifier?->name ?? 'un compte indisponible' }}
+                        le {{ $siteConfiguration->legal_profile_verified_at->format('d/m/Y H:i') }}.
+                    </p>
+                @else
+                    <p class="mt-4 rounded border border-amber-700 p-4 text-amber-100" role="alert">
+                        Le profil est complet mais non vérifié; aucune publication n’est autorisée.
+                    </p>
+                @endif
+                <form method="POST" action="{{ route('admin.legal.profile.update') }}" class="mt-6 grid gap-4 md:grid-cols-2">
+                    @csrf
+                    @method('PATCH')
+                    @foreach([
+                        'legal_entity_name' => 'Nom légal de la personne ou entité responsable',
+                        'legal_entity_address' => 'Adresse légale',
+                        'legal_registration_number' => 'Immatriculation ou registre applicable',
+                        'legal_tax_identifier' => 'Identifiant fiscal applicable',
+                        'legal_mediator_name' => 'Médiateur ou dispositif de médiation applicable',
+                        'legal_mediator_contact' => 'Coordonnées du médiateur ou dispositif',
+                        'legal_hosting_provider' => 'Hébergeur',
+                        'legal_hosting_contact' => 'Coordonnées de l’hébergeur',
+                    ] as $field => $label)
+                        <label class="grid gap-1">
+                            <span>{{ $label }}</span>
+                            <textarea name="{{ $field }}" rows="{{ $field === 'legal_entity_address' ? 3 : 2 }}" maxlength="2000">{{ old($field, $siteConfiguration->{$field}) }}</textarea>
+                        </label>
+                    @endforeach
+                    <label class="flex items-start gap-3 md:col-span-2">
+                        <input type="checkbox" name="legal_profile_confirmed" value="1" @checked(old('legal_profile_confirmed', $siteConfiguration->legal_profile_verified_at !== null))>
+                        <span>J’ai vérifié chaque donnée ci-dessus à partir de sources autorisées et confirmé que les informations nécessaires sont renseignées. Je comprends que cette validation interne ne remplace pas un avis juridique.</span>
+                    </label>
+                    <button class="w-fit rounded bg-amber-500 px-4 py-2 font-semibold text-black md:col-span-2">Enregistrer le profil et son état de vérification</button>
+                </form>
+                <p class="mt-4 text-xs text-gray-400">
+                    Les champs sans objet ne doivent être indiqués comme tels qu’après vérification humaine. Les brouillons et leur historique sont conservés.
+                </p>
+            </section>
+
+            <section class="rounded-xl border border-gray-700 bg-gray-900 p-6">
                 <h1 class="text-2xl font-bold text-white">Documents et versions</h1>
                 <p class="mt-2 text-sm text-gray-300">
                     Le contenu et les informations d’identité doivent provenir de sources humaines autorisées. Cette interface ne génère ni ne valide de texte juridique.
@@ -93,6 +146,15 @@
                                             @endif
                                         </div>
                                         @if($version->status === 'draft')
+                                            <form method="POST" action="{{ route('admin.legal.versions.update', $version) }}" class="mt-4 grid gap-3">
+                                                @csrf
+                                                @method('PATCH')
+                                                <label class="grid gap-1">
+                                                    <span>Modifier le contenu du brouillon</span>
+                                                    <textarea name="content" rows="8" maxlength="200000">{{ $version->content }}</textarea>
+                                                </label>
+                                                <button class="w-fit rounded border border-amber-500 px-4 py-2 text-amber-200">Enregistrer les modifications du brouillon</button>
+                                            </form>
                                             <form method="POST" action="{{ route('admin.legal.versions.publish', $version) }}" class="mt-4 flex flex-wrap items-end gap-3">
                                                 @csrf
                                                 @method('PATCH')
@@ -100,13 +162,17 @@
                                                     <span>Date d’effet</span>
                                                     <input type="datetime-local" name="effective_at" required>
                                                 </label>
+                                                <label class="flex max-w-xl items-start gap-2">
+                                                    <input type="checkbox" name="human_review_confirmed" value="1" required>
+                                                    <span>J’ai relu cette version et vérifié les informations juridiques et dates à partir de sources humaines autorisées.</span>
+                                                </label>
                                                 <button class="rounded bg-amber-500 px-4 py-2 font-semibold text-black">Publier cette version</button>
                                             </form>
                                         @elseif($version->status === 'published')
                                             <form method="POST" action="{{ route('admin.legal.versions.archive', $version) }}" class="mt-4">
                                                 @csrf
                                                 @method('PATCH')
-                                                <button class="rounded border border-red-500 px-4 py-2 text-red-200">Archiver (si une version de remplacement est applicable)</button>
+                                                <button class="rounded border border-red-500 px-4 py-2 text-red-200">Retirer la publication (archive sans effacement; une version applicable de remplacement est requise)</button>
                                             </form>
                                         @endif
                                         @if($version->events->isNotEmpty())

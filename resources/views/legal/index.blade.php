@@ -8,7 +8,7 @@
             <h1 class="text-2xl font-bold">Documents applicables</h1>
             <div class="mt-6 grid gap-4">
                 @forelse($documents as $document)
-                    @php($version = $document->versions->first())
+                    @php($version = $document->publicVersions->first())
                     <a class="rounded border border-gray-700 p-4 hover:border-amber-500"
                        href="{{ route('legal.show', $document->slug) }}">
                         <span class="font-semibold">{{ $document->title }}</span>

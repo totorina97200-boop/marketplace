@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Boutique;
 use App\Models\Categorie;
 use App\Models\DemandeCommercant;
+use App\Models\LegalAcceptance;
 use App\Models\Produit;
 use App\Models\User;
 use Database\Seeders\CategorieSeeder;
@@ -229,6 +230,11 @@ class CategoryMarketplaceTest extends TestCase
 
         $demande = DemandeCommercant::where('user_id', $user->id)->firstOrFail();
         $this->assertSame([$specialite->id], $demande->specialites()->pluck('categories.id')->all());
+        $acceptance = LegalAcceptance::query()->sole();
+        $this->assertSame($merchantTerms->id, $acceptance->legal_document_version_id);
+        $this->assertSame($user->id, $acceptance->user_id);
+        $this->assertSame('merchant_application', $acceptance->purpose);
+        $this->assertNotNull($acceptance->accepted_at);
 
         $this->actingAs($admin)
             ->post(route('admin.demandes.accepter', $demande), [

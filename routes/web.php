@@ -447,6 +447,12 @@ Route::middleware(['auth'])->group(function () {
             Route::post('/legal/documents/{legalDocument}/versions', [LegalCenterController::class, 'storeVersion'])
                 ->name('legal.versions.store');
 
+            Route::patch('/legal/versions/{version}', [LegalCenterController::class, 'updateDraft'])
+                ->name('legal.versions.update');
+
+            Route::patch('/legal/profile', [LegalCenterController::class, 'updateLegalProfile'])
+                ->name('legal.profile.update');
+
             Route::get('/legal/versions/{version}/preview', [LegalCenterController::class, 'preview'])
                 ->name('legal.versions.preview');
 
