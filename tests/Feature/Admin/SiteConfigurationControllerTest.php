@@ -8,6 +8,7 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\URL;
 use Tests\TestCase;
 
 class SiteConfigurationControllerTest extends TestCase
@@ -83,22 +84,32 @@ class SiteConfigurationControllerTest extends TestCase
             'logo_path' => 'site/branding/logo.png',
         ]);
 
-        $this->get(route('accueil'))
-            ->assertOk()
-            ->assertSee('&lt;script&gt;alert(1)&lt;/script&gt;', false)
-            ->assertDontSee('<script>alert(1)</script>', false)
-            ->assertSee('Description configurable visible.')
-            ->assertSee('class="home-brand-logo"', false)
-            ->assertSee('width: 220px !important;', false)
-            ->assertSee('height: 56px !important;', false)
-            ->assertSee('width: 160px !important;', false)
-            ->assertSee('height: 44px !important;', false)
-            ->assertSee('width: 145px !important;', false)
-            ->assertSee('height: 40px !important;', false)
-            ->assertSee('object-fit: contain !important;', false)
-            ->assertSee('flex-wrap: wrap;', false)
-            ->assertSee('overflow: visible;', false)
-            ->assertSee(Storage::disk('public')->url('site/branding/logo.png'), false);
+        URL::forceRootUrl('http://127.0.0.1:8000');
+
+        try {
+            $this->get(route('accueil', absolute: false))
+                ->assertOk()
+                ->assertSee('&lt;script&gt;alert(1)&lt;/script&gt;', false)
+                ->assertDontSee('<script>alert(1)</script>', false)
+                ->assertSee('Description configurable visible.')
+                ->assertSee('class="home-brand-logo"', false)
+                ->assertDontSee('class="inline-block max-h-12 max-w-48 object-contain"', false)
+                ->assertSee('width: 220px !important;', false)
+                ->assertSee('height: 56px !important;', false)
+                ->assertSee('width: 160px !important;', false)
+                ->assertSee('height: 44px !important;', false)
+                ->assertSee('width: 145px !important;', false)
+                ->assertSee('height: 40px !important;', false)
+                ->assertSee('object-fit: contain !important;', false)
+                ->assertSee('flex-wrap: wrap;', false)
+                ->assertSee('overflow: visible;', false)
+                ->assertSee(
+                    'src="http://127.0.0.1:8000/storage/site/branding/logo.png"',
+                    false
+                );
+        } finally {
+            URL::forceRootUrl(null);
+        }
     }
 
     public function test_maintenance_blocks_public_pages_with_the_configured_message(): void

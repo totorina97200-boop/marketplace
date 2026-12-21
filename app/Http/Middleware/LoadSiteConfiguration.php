@@ -3,9 +3,9 @@
 namespace App\Http\Middleware;
 
 use App\Models\SiteConfiguration;
+use App\Services\PublicImageUrl;
 use Closure;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\View;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -21,7 +21,7 @@ class LoadSiteConfiguration
         View::share(
             'siteLogoUrl',
             $configuration?->logo_path
-                ? Storage::disk('public')->url($configuration->logo_path)
+                ? app(PublicImageUrl::class)->resolve($configuration->logo_path)
                 : null
         );
 
