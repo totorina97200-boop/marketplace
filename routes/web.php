@@ -410,7 +410,7 @@ Route::middleware(['auth'])->group(function () {
     // ESPACE ADMINISTRATEUR
     // ========================================
 
-    Route::middleware(['admin', 'verified'])
+    Route::middleware(['admin'])
         ->prefix('admin')
         ->name('admin.')
         ->group(function () {

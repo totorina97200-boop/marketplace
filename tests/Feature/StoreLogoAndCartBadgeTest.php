@@ -11,6 +11,7 @@ use Database\Seeders\CategorieSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 use Tests\Support\CreatesPublishedLegalDocuments;
@@ -141,6 +142,25 @@ class StoreLogoAndCartBadgeTest extends TestCase
         $this->get(route('boutiques.show', $sansLogo->slug))
             ->assertOk()
             ->assertSee('<div class="shop-logo-placeholder">✦</div>', false);
+    }
+
+    public function test_product_detail_renders_existing_local_image_at_the_current_request_origin(): void
+    {
+        Storage::fake('public');
+        Storage::disk('public')->put('produits/front image.jpg', 'test-image');
+        $boutique = $this->createBoutique();
+        $produit = $this->createProduct($boutique);
+        $produit->update(['image' => 'produits/front image.jpg']);
+        URL::forceRootUrl('http://127.0.0.1:8000');
+
+        try {
+            $this->get(route('produits.show', $produit, absolute: false))
+                ->assertOk()
+                ->assertSee('src="http://127.0.0.1:8000/storage/produits/front%20image.jpg"', false)
+                ->assertSee('alt="Produit test"', false);
+        } finally {
+            URL::forceRootUrl(null);
+        }
     }
 
     public function test_cart_badge_sums_units_and_keeps_desktop_and_mobile_links(): void

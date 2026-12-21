@@ -168,10 +168,49 @@
             color: #bdbdbd;
         }
 
+        .ma-footer-links {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            gap: 12px;
+            max-width: 64rem;
+            margin: 20px auto 0;
+        }
+
+        .ma-footer-links a {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            min-height: 44px;
+            max-width: 100%;
+            padding: 10px 16px;
+            border: 1px solid #55452e;
+            border-radius: 9999px;
+            background: #161616;
+            color: var(--ma-gold) !important;
+            text-align: center;
+            text-decoration: none;
+            overflow-wrap: anywhere;
+            transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+        }
+
+        .ma-footer-links a:hover,
+        .ma-footer-links a:focus-visible {
+            border-color: var(--ma-gold);
+            background: #292116;
+            color: var(--ma-gold-hover) !important;
+        }
+
         .ma-footer .copyright {
             color: #777777;
             font-size: 11px;
             margin-top: 20px;
+        }
+
+        @media (max-width: 640px) {
+            .ma-footer-links a {
+                flex: 1 1 100%;
+            }
         }
 
         main .dashboard-page,
@@ -523,7 +562,7 @@
                 <a href="{{ route('contact.show') }}" class="inline-block mt-4 text-sm font-semibold">
                     Contact
                 </a>
-                <nav class="mt-4 flex flex-wrap justify-center gap-4 text-sm">
+                <nav class="ma-footer-links" aria-label="Informations juridiques">
                     <a href="{{ route('legal.index') }}">Informations juridiques</a>
                     @foreach($publishedLegalDocuments as $legalDocument)
                         <a href="{{ route('legal.show', $legalDocument->slug) }}">{{ $legalDocument->title }}</a>
