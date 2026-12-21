@@ -82,7 +82,7 @@
 
                         <div>
                             <p style="font-weight:bold; color:#44352b;">
-                                {{ $ligne->produit?->nom ?? 'Produit supprimé' }}
+                                {{ $ligne->designation() }}
                             </p>
 
                             <p style="font-size:14px; color:#777; margin-top:5px;">

@@ -45,12 +45,39 @@ class CommissionServiceTest extends TestCase
 
         $resultat = $service->calculerParBoutique($lignes);
 
-        $this->assertEquals(100, $resultat[1]['montant_brut']);
-        $this->assertEquals(10, $resultat[1]['commission_plateforme']);
-        $this->assertEquals(90, $resultat[1]['montant_net']);
+        $this->assertSame(100, $resultat[1]['montant_brut']);
+        $this->assertSame(10, $resultat[1]['commission_plateforme']);
+        $this->assertSame(90, $resultat[1]['montant_net']);
 
-        $this->assertEquals(50, $resultat[2]['montant_brut']);
-        $this->assertEquals(5, $resultat[2]['commission_plateforme']);
-        $this->assertEquals(45, $resultat[2]['montant_net']);
+        $this->assertSame(50, $resultat[2]['montant_brut']);
+        $this->assertSame(5, $resultat[2]['commission_plateforme']);
+        $this->assertSame(45, $resultat[2]['montant_net']);
+    }
+
+    public function test_rounding_residual_is_allocated_deterministically_by_boutique_id(): void
+    {
+        config([
+            'services.stripe.platform_fee_percent' => 10,
+        ]);
+
+        $service = new CommissionService();
+        $lignes = [
+            (object) [
+                'boutique_id' => 2,
+                'prix_unitaire' => 0.05,
+                'quantite' => 1,
+            ],
+            (object) [
+                'boutique_id' => 1,
+                'prix_unitaire' => 0.05,
+                'quantite' => 1,
+            ],
+        ];
+
+        $resultat = $service->calculerParBoutique($lignes);
+
+        $this->assertSame(0.01, $resultat[1]['commission_plateforme']);
+        $this->assertSame(0, $resultat[2]['commission_plateforme']);
+        $this->assertSame(0.01, array_sum(array_column($resultat, 'commission_plateforme')));
     }
 }

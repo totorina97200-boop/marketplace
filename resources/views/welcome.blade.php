@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>LeGrandMarché</title>
+    <title>{{ config('app.name') }}</title>
 
     <style>
         * {
@@ -1350,7 +1350,13 @@
 
     <header class="home-header">
         <div class="home-header-inner">
-            <a href="{{ route('accueil') }}" class="home-brand">LeGrandMarché</a>
+            <a href="{{ route('accueil') }}" class="home-brand">
+                @if($siteLogoUrl)
+                    <img src="{{ $siteLogoUrl }}" alt="{{ config('app.name') }}" class="inline-block max-h-12 max-w-48 object-contain">
+                @else
+                    {{ config('app.name') }}
+                @endif
+            </a>
 
             <form action="{{ route('accueil') }}" method="GET" class="home-search">
                 <input
@@ -1449,7 +1455,7 @@
                             alt=""
                         >
                         <div class="promo-copy">
-                            <span class="promo-kicker">À la une · LeGrandMarché</span>
+                            <span class="promo-kicker">À la une · {{ config('app.name') }}</span>
                             @if($loop->first)
                                 <h1 class="promo-title">{{ $promotion->text }}</h1>
                             @else
@@ -1564,9 +1570,9 @@
                             href="{{ route('boutiques.show', $boutique->slug) }}"
                             class="shop-pill"
                         >
-                            @if($boutique->logo)
+                            @if($boutique->logo_url)
                                 <img
-                                    src="{{ asset('storage/' . $boutique->logo) }}"
+                                    src="{{ $boutique->logo_url }}"
                                     alt="Logo {{ $boutique->nom }}"
                                     class="shop-logo-image"
                                 >
@@ -1587,9 +1593,9 @@
                     @else
 
                         <span class="shop-pill">
-                            @if($boutique->logo)
+                            @if($boutique->logo_url)
                                 <img
-                                    src="{{ asset('storage/' . $boutique->logo) }}"
+                                    src="{{ $boutique->logo_url }}"
                                     alt="Logo {{ $boutique->nom }}"
                                     class="shop-logo-image"
                                 >
@@ -1618,7 +1624,7 @@
     <!-- INTRODUCTION -->
 
     <section class="intro" id="informations">
-        <div class="intro-label">L'univers LeGrandMarché</div>
+        <div class="intro-label">L'univers {{ config('app.name') }}</div>
         <h2>Le goût des belles découvertes.</h2>
         <p>
             Plusieurs boutiques, une seule destination.
@@ -1730,10 +1736,10 @@
 
                         <div class="product-image-wrap">
 
-                            @if($produit->image)
+                            @if($produit->image_url)
 
                                 <img
-                                    src="{{ asset('storage/' . $produit->image) }}"
+                                    src="{{ $produit->image_url }}"
                                     alt="{{ $produit->nom }}"
                                     class="product-image"
                                 >
@@ -1764,7 +1770,7 @@
                             </p>
 
                             <div class="product-price">
-                                {{ number_format((float) $produit->prix, 2, ',', ' ') }} €
+                                {{ number_format($produit->startingPrice(), 2, ',', ' ') }} €
                             </div>
 
                             <div class="product-shop">
@@ -1778,37 +1784,24 @@
                                 Découvrir le produit
                             </a>
 
-                            @auth
-
-                                <form
-                                    action="{{ route('panier.ajouter', $produit->id) }}"
-                                    method="POST"
-                                >
-                                    @csrf
-
-                                    <button
-                                        type="submit"
-                                        class="product-add"
-                                        @if($produit->stock < 1) disabled @endif
-                                    >
-                                        @if($produit->stock > 0)
-                                            Ajouter au panier
-                                        @else
-                                            Rupture de stock
-                                        @endif
-                                    </button>
-                                </form>
-
-                            @else
-
-                                <a
-                                    href="{{ route('commandes.create', ['source' => 'direct']) }}"
-                                    class="product-login"
-                                >
-                                    Achat immédiat
+                            @if($produit->hasActiveVariants())
+                                <a href="{{ route('produits.show', $produit) }}" class="product-add">
+                                    Choisir une option
                                 </a>
-
-                            @endauth
+                            @else
+                                @auth
+                                    <form action="{{ route('panier.ajouter', $produit->id) }}" method="POST">
+                                        @csrf
+                                        <button type="submit" class="product-add" @if($produit->stock < 1) disabled @endif>
+                                            @if($produit->stock > 0) Ajouter au panier @else Rupture de stock @endif
+                                        </button>
+                                    </form>
+                                @else
+                                    <a href="{{ route('produits.show', $produit) }}" class="product-login">
+                                        Découvrir le produit
+                                    </a>
+                                @endauth
+                            @endif
 
                         </div>
 
@@ -1844,22 +1837,35 @@
 
     <footer class="site-footer">
 
-        <div class="footer-brand">LeGrandMarché</div>
+        <div class="footer-brand">{{ config('app.name') }}</div>
 
         <p>
-            L'élégance du shopping.<br>
-            Découvrez, explorez et commandez auprès de nos boutiques partenaires.
+            @if($siteConfiguration?->description)
+                {{ $siteConfiguration->description }}
+            @else
+                L'élégance du shopping.<br>
+                Découvrez, explorez et commandez auprès de nos boutiques partenaires.
+            @endif
         </p>
 
         <a href="{{ route('contact.show') }}" class="footer-contact">Nous contacter</a>
+        <nav class="mt-4 flex flex-wrap justify-center gap-4 text-sm">
+            <a href="{{ route('legal.index') }}">Informations juridiques</a>
+            @foreach($publishedLegalDocuments as $legalDocument)
+                <a href="{{ route('legal.show', $legalDocument->slug) }}">{{ $legalDocument->title }}</a>
+            @endforeach
+            <a href="{{ route('legal.data-requests.create') }}">Demandes relatives aux données</a>
+            <a href="{{ route('preferences.cookies') }}">Préférences cookies</a>
+        </nav>
 
         <div class="footer-bottom">
-            © {{ date('Y') }} LeGrandMarché — Tous droits réservés.
+            © {{ date('Y') }} {{ config('app.name') }} — Tous droits réservés.
         </div>
 
     </footer>
 
 </div>
+    @include('components.cookie-consent-banner')
     <script>
         document.querySelectorAll('[data-promo-carousel]').forEach((carousel) => {
             const slides = Array.from(carousel.querySelectorAll('[data-promo-slide]'));

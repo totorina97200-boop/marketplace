@@ -4,7 +4,7 @@
     <x-slot name="header">
         <div>
             <p style="font-size:11px;letter-spacing:2px;color:#bd984e;font-weight:bold;">
-                LeGrandMarché
+                {{ config('app.name') }}
             </p>
             <h2 class="font-semibold text-xl leading-tight" style="color:#ffffff;">
                 🛍️ Mes commandes

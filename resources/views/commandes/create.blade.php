@@ -46,13 +46,20 @@
                 <form id="checkout-form" action="{{ route('commandes.store') }}" method="POST"
                       data-rates-url="{{ route('commandes.delivery-rates') }}">
                     @csrf
+                    <input type="hidden" name="checkout_token" value="{{ $checkoutAttemptKey }}">
 
                     <section class="mb-8 rounded-xl p-5" style="background:#252525;border:1px solid #444;">
                         <h2 class="text-lg font-bold" style="color:#bd984e;">Récapitulatif</h2>
                         <div class="mt-4 space-y-3">
                             @foreach($articles as $article)
                                 <div class="flex justify-between gap-4 text-sm">
-                                    <span style="color:#fff;">{{ $article['produit']->nom }} × {{ $article['quantite'] }}</span>
+                                    <span style="color:#fff;">
+                                        {{ $article['produit']->nom }}
+                                        @if($article['variante'])
+                                            — {{ $article['variante']->nom }}
+                                        @endif
+                                        × {{ $article['quantite'] }}
+                                    </span>
                                     <span class="whitespace-nowrap" style="color:#bd984e;">
                                         {{ number_format($article['sous_total'], 2, ',', ' ') }} €
                                     </span>

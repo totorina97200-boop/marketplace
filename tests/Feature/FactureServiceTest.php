@@ -88,6 +88,53 @@ class FactureServiceTest extends TestCase
         );
     }
 
+    public function test_invoice_line_snapshot_includes_the_variant_name(): void
+    {
+        Storage::fake('private');
+        $boutique = $this->createBoutique('Vendeur test');
+        $product = $boutique->produits()->firstOrFail();
+        $variant = $product->variantes()->create([
+            'nom' => 'Grande taille',
+            'sku' => 'LARGE-'.Str::upper(Str::random(8)),
+            'stock' => 2,
+            'actif' => true,
+        ]);
+        $commande = $this->createPaidOrder([[$boutique, 27.00]], 0);
+        $line = $commande->lignes()->firstOrFail();
+        $line->update([
+            'produit_variante_id' => $variant->id,
+            'nom_produit_snapshot' => 'Produit test',
+            'nom_variante_snapshot' => 'Grande taille',
+            'sku_variante_snapshot' => $variant->sku,
+        ]);
+
+        app(FactureService::class)->issueForPaidOrder($commande->id);
+
+        $facture = Facture::query()->where('commande_id', $commande->id)->firstOrFail();
+        $this->assertSame('Produit test — Grande taille', $facture->line_items[0]['name']);
+    }
+
+    public function test_invoice_line_snapshot_includes_variant_options_and_personalization(): void
+    {
+        Storage::fake('private');
+        $boutique = $this->createBoutique('Vendeur test');
+        $commande = $this->createPaidOrder([[$boutique, 27.00]], 0);
+        $commande->lignes()->firstOrFail()->update([
+            'nom_produit_snapshot' => 'Produit test',
+            'nom_variante_snapshot' => 'M — Noir',
+            'options_snapshot' => ['Taille' => 'M', 'Couleur' => 'Noir'],
+            'personnalisation_snapshot' => 'Gravure A.M.',
+        ]);
+
+        app(FactureService::class)->issueForPaidOrder($commande->id);
+
+        $facture = Facture::query()->where('commande_id', $commande->id)->firstOrFail();
+        $this->assertSame(
+            'Produit test — M — Noir [Taille: M, Couleur: Noir] — Personnalisation : Gravure A.M.',
+            $facture->line_items[0]['name']
+        );
+    }
+
     private function createBoutique(string $name, bool $legalProfile = true): Boutique
     {
         $merchant = User::factory()->create(['role' => 'commercant']);

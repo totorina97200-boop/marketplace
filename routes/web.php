@@ -7,7 +7,11 @@ use App\Http\Controllers\Admin\CategorieController;
 use App\Http\Controllers\Admin\CommandeController;
 use App\Http\Controllers\Admin\ContactController as AdminContactController;
 use App\Http\Controllers\Admin\DemandeController;
+use App\Http\Controllers\Admin\EmailTemplateController;
 use App\Http\Controllers\Admin\FacturationExpeditionController;
+use App\Http\Controllers\Admin\LegalCenterController;
+use App\Http\Controllers\Admin\SiteConfigurationController;
+use App\Http\Controllers\Admin\UserManagementController;
 use App\Http\Controllers\AvisController as AvisClientController;
 use App\Http\Controllers\CommandeController as ClientCommandeController;
 use App\Http\Controllers\Commercant\BoutiqueController as CommercantBoutiqueController;
@@ -16,11 +20,14 @@ use App\Http\Controllers\Commercant\ProduitController;
 use App\Http\Controllers\Commercant\StripeConnectController;
 use App\Http\Controllers\ContactController;
 use App\Http\Controllers\ConversationController;
+use App\Http\Controllers\ConsentController;
+use App\Http\Controllers\DataSubjectRequestController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DemandeCommercantController;
 use App\Http\Controllers\FactureController as ClientFactureController;
 use App\Http\Controllers\FavoriController;
 use App\Http\Controllers\LivraisonController;
+use App\Http\Controllers\LegalController;
 use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\PaiementController;
 use App\Http\Controllers\PanierController;
@@ -50,6 +57,30 @@ Route::get('/contact', [ContactController::class, 'show'])
 Route::post('/contact', [ContactController::class, 'store'])
     ->middleware('throttle:5,1')
     ->name('contact.store');
+
+Route::get('/informations-legales', [LegalController::class, 'index'])
+    ->name('legal.index');
+
+Route::get('/informations-legales/demandes', [DataSubjectRequestController::class, 'create'])
+    ->name('legal.data-requests.create');
+
+Route::post('/informations-legales/demandes', [DataSubjectRequestController::class, 'store'])
+    ->middleware('throttle:5,1')
+    ->name('legal.data-requests.store');
+
+Route::get('/informations-legales/{slug}/versions/{version}', [LegalController::class, 'showVersion'])
+    ->whereNumber('version')
+    ->name('legal.versions.show');
+
+Route::get('/informations-legales/{slug}', [LegalController::class, 'show'])
+    ->name('legal.show');
+
+Route::post('/cookie-consent', [ConsentController::class, 'storeCookieConsent'])
+    ->middleware('throttle:30,1')
+    ->name('cookie-consent.store');
+
+Route::get('/preferences/cookies', [ConsentController::class, 'showCookiePreferences'])
+    ->name('preferences.cookies');
 
 // Panier et parcours d'achat accessibles avec ou sans compte.
 Route::get('/panier', [PanierController::class, 'index'])
@@ -101,14 +132,6 @@ Route::get('/suivi-commande/{token}/factures/{facture}/telecharger', [
     ->where('token', '[A-Za-z0-9]{64}')
     ->name('commandes.tracking.factures.download');
 
-Route::post('/suivi-commande/{token}/confirmer-livraison', [
-    LivraisonController::class,
-    'confirmerClientInvite',
-])
-    ->where('token', '[A-Za-z0-9]{64}')
-    ->middleware('throttle:5,1')
-    ->name('commandes.tracking.confirm-delivery');
-
 Route::get('/', function () {
 
     $recherche = request('recherche');
@@ -141,19 +164,19 @@ Route::get('/', function () {
     // BOUTIQUES POSSÉDANT DES PRODUITS ACTIFS
 
     $boutiques = Boutique::whereHas('produits', function ($query) {
-        $query->where('actif', true);
+        $query->publiclyAvailable();
     })
         ->with('specialites')
         ->withCount(['produits' => function ($query) {
-            $query->where('actif', true);
+            $query->publiclyAvailable();
         }])
         ->orderBy('nom')
         ->get();
 
     // PRODUITS
 
-    $produits = Produit::with(['boutique', 'categorie.parent'])
-        ->where('actif', true)
+    $produits = Produit::with(['boutique', 'categorie.parent', 'variantesActives'])
+        ->publiclyAvailable()
 
         ->when($categorieId, function ($query) use ($categorieSelectionnee, $idsCategorie) {
             if ($categorieSelectionnee) {
@@ -201,11 +224,15 @@ Route::get('/', function () {
 
 Route::get('/boutique/{boutique:slug}', function (Boutique $boutique) {
 
+    if ($boutique->hasOfficialCjMarker() || $boutique->type_boutique === 'cj') {
+        abort_unless($boutique->isOfficialCj() && $boutique->statut === 'active', 404);
+    }
+
     $boutique->load('specialites');
 
     $produits = $boutique->produits()
-        ->with('categorie.parent')
-        ->where('actif', true)
+        ->with(['categorie.parent', 'variantesActives'])
+        ->publiclyAvailable()
         ->latest()
         ->get();
 
@@ -284,6 +311,12 @@ Route::middleware(['auth'])->group(function () {
     Route::delete('/profile', [ProfileController::class, 'destroy'])
         ->name('profile.destroy');
 
+    Route::get('/preferences/consentements', [ConsentController::class, 'show'])
+        ->name('preferences.consents');
+
+    Route::post('/preferences/marketing-consent', [ConsentController::class, 'updateMarketingConsent'])
+        ->name('preferences.marketing-consent.update');
+
     // DEMANDE POUR DEVENIR COMMERÇANT
 
     Route::get('/devenir-commercant', [DemandeCommercantController::class, 'create'])
@@ -310,14 +343,11 @@ Route::middleware(['auth'])->group(function () {
     Route::get('/commandes/{commande}', [ClientCommandeController::class, 'show'])
         ->name('commandes.show');
 
-    Route::post('/commandes/{commande}/confirmer-livraison', [LivraisonController::class, 'confirmerClient'])
-        ->name('commandes.confirmer-livraison');
-
     // ========================================
     // ESPACE COMMERÇANT
     // ========================================
 
-    Route::middleware(['commercant'])
+    Route::middleware(['commercant', 'verified'])
         ->prefix('commercant')
         ->name('commercant.')
         ->group(function () {
@@ -380,16 +410,73 @@ Route::middleware(['auth'])->group(function () {
     // ESPACE ADMINISTRATEUR
     // ========================================
 
-    Route::middleware(['admin'])
+    Route::middleware(['admin', 'verified'])
         ->prefix('admin')
         ->name('admin.')
         ->group(function () {
+
+            Route::get('/users', [UserManagementController::class, 'index'])
+                ->name('users.index');
+
+            Route::get('/users/{user}', [UserManagementController::class, 'show'])
+                ->name('users.show');
+
+            Route::patch('/users/{user}', [UserManagementController::class, 'update'])
+                ->name('users.update');
+
+            Route::get('/configuration', [SiteConfigurationController::class, 'index'])
+                ->name('site-configuration.index');
+
+            Route::patch('/configuration', [SiteConfigurationController::class, 'update'])
+                ->name('site-configuration.update');
+
+            Route::get('/notifications/email-templates', [EmailTemplateController::class, 'index'])
+                ->name('notifications.email-templates.index');
+
+            Route::patch('/notifications/email-templates/{emailTemplate}', [
+                EmailTemplateController::class,
+                'update',
+            ])->name('notifications.email-templates.update');
+
+            Route::get('/legal', [LegalCenterController::class, 'index'])
+                ->name('legal.index');
+
+            Route::post('/legal/documents', [LegalCenterController::class, 'storeDocument'])
+                ->name('legal.documents.store');
+
+            Route::post('/legal/documents/{legalDocument}/versions', [LegalCenterController::class, 'storeVersion'])
+                ->name('legal.versions.store');
+
+            Route::patch('/legal/versions/{version}', [LegalCenterController::class, 'updateDraft'])
+                ->name('legal.versions.update');
+
+            Route::patch('/legal/profile', [LegalCenterController::class, 'updateLegalProfile'])
+                ->name('legal.profile.update');
+
+            Route::get('/legal/versions/{version}/preview', [LegalCenterController::class, 'preview'])
+                ->name('legal.versions.preview');
+
+            Route::patch('/legal/versions/{version}/publish', [LegalCenterController::class, 'publish'])
+                ->name('legal.versions.publish');
+
+            Route::patch('/legal/versions/{version}/archive', [LegalCenterController::class, 'archive'])
+                ->name('legal.versions.archive');
+
+            Route::patch('/legal/data-requests/{dataSubjectRequest}', [
+                LegalCenterController::class,
+                'updateDataSubjectRequest',
+            ])->name('legal.data-requests.update');
 
             Route::get('/contact', [AdminContactController::class, 'index'])
                 ->name('contact.index');
 
             Route::patch('/contact', [AdminContactController::class, 'update'])
                 ->name('contact.update');
+
+            Route::post('/contact/submissions/{submission}/retry-email', [
+                ContactController::class,
+                'retryEmail',
+            ])->name('contact.submissions.retry-email');
 
             Route::get('/carrousel', [CarouselController::class, 'index'])
                 ->name('carousel.index');
@@ -408,6 +495,94 @@ Route::middleware(['auth'])->group(function () {
 
             Route::delete('/carrousel/promotions/{promotion}', [CarouselController::class, 'destroyPromotion'])
                 ->name('carousel.promotions.destroy');
+
+            Route::get('/produits', [\App\Http\Controllers\Admin\ProduitVarianteController::class, 'index'])
+                ->name('produits.index');
+
+            Route::get('/produits/{produit}/variantes', [
+                \App\Http\Controllers\Admin\ProduitVarianteController::class,
+                'edit',
+            ])->name('produits.variantes.edit');
+
+            Route::put('/produits/{produit}/variantes', [
+                \App\Http\Controllers\Admin\ProduitVarianteController::class,
+                'update',
+            ])->name('produits.variantes.update');
+
+            Route::get('/produits-cj', [
+                \App\Http\Controllers\Admin\ProduitCjController::class,
+                'index',
+            ])->name('produits-cj.index');
+
+            Route::post('/produits-cj/boutique/officielle', [
+                \App\Http\Controllers\Admin\ProduitCjController::class,
+                'createOfficialStore',
+            ])->name('produits-cj.boutique.create');
+
+            Route::post('/produits-cj/boutique/classification', [
+                \App\Http\Controllers\Admin\ProduitCjController::class,
+                'classifyOfficialStore',
+            ])->name('produits-cj.boutique.classification');
+
+            Route::delete('/produits-cj/boutique/{boutique}/classification', [
+                \App\Http\Controllers\Admin\ProduitCjController::class,
+                'removeOfficialStoreClassification',
+            ])->name('produits-cj.boutique.classification.remove');
+
+            Route::patch('/produits-cj/boutique', [
+                \App\Http\Controllers\Admin\ProduitCjController::class,
+                'updateOfficialStore',
+            ])->name('produits-cj.boutique.update');
+
+            Route::post('/produits-cj/test-connexion', [
+                \App\Http\Controllers\Admin\ProduitCjController::class,
+                'testConnection',
+            ])->name('produits-cj.test-connexion');
+
+            Route::get('/produits-cj/catalogue/{productId}', [
+                \App\Http\Controllers\Admin\ProduitCjController::class,
+                'showCatalogProduct',
+            ])->name('produits-cj.catalogue.detail');
+
+            Route::post('/produits-cj/catalogue/importer', [
+                \App\Http\Controllers\Admin\ProduitCjController::class,
+                'importVariant',
+            ])->name('produits-cj.catalogue.importer');
+
+            Route::post('/produits-cj/catalogue/{productId}/fret', [
+                \App\Http\Controllers\Admin\ProduitCjController::class,
+                'freightQuote',
+            ])->name('produits-cj.catalogue.fret');
+
+            Route::get('/produits-cj/produits/{produit}/modifier', [
+                \App\Http\Controllers\Admin\ProduitCjController::class,
+                'editProduct',
+            ])->name('produits-cj.produits.edit');
+
+            Route::patch('/produits-cj/produits/{produit}', [
+                \App\Http\Controllers\Admin\ProduitCjController::class,
+                'updateProduct',
+            ])->name('produits-cj.produits.update');
+
+            Route::patch('/produits-cj/produits/{produit}/publication', [
+                \App\Http\Controllers\Admin\ProduitCjController::class,
+                'updatePublication',
+            ])->name('produits-cj.publication.update');
+
+            Route::patch('/produits-cj/produits/{produit}/prix', [
+                \App\Http\Controllers\Admin\ProduitCjController::class,
+                'updatePrice',
+            ])->name('produits-cj.prix.update');
+
+            Route::post('/produits-cj/produits/{produit}/synchroniser', [
+                \App\Http\Controllers\Admin\ProduitCjController::class,
+                'synchroniseProduct',
+            ])->name('produits-cj.synchroniser');
+
+            Route::post('/produits-cj/commandes-fournisseur/{approval}/approbation', [
+                \App\Http\Controllers\Admin\ProduitCjController::class,
+                'approveSupplierOrder',
+            ])->name('produits-cj.commandes-fournisseur.approbation');
 
             // DEMANDES COMMERÇANTS
 
@@ -444,6 +619,21 @@ Route::middleware(['auth'])->group(function () {
                 FacturationExpeditionController::class,
                 'updateSettings',
             ])->name('facturation-expeditions.configuration.update');
+
+            Route::patch('/facturation-expeditions/boutiques/{boutique}/classification', [
+                FacturationExpeditionController::class,
+                'updateBoutiquePayoutClassification',
+            ])->name('facturation-expeditions.boutiques.classification.update');
+
+            Route::post('/facturation-expeditions/commandes/{commande}/balance-transactions/reconcile', [
+                FacturationExpeditionController::class,
+                'retryBalanceTransactionReconciliation',
+            ])->name('facturation-expeditions.balance-transactions.reconcile');
+
+            Route::post('/facturation-expeditions/refunds/{record}/stock-allocations', [
+                FacturationExpeditionController::class,
+                'allocateRefundStock',
+            ])->name('facturation-expeditions.refunds.stock-allocations.store');
 
             Route::post('/facturation-expeditions/commandes/{commande}/documents', [
                 FacturationExpeditionController::class,

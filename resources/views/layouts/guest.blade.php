@@ -6,7 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="csrf-token" content="{{ csrf_token() }}">
 
-    <title>LeGrandMarché</title>
+    <title>{{ config('app.name') }}</title>
 
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     <style>
@@ -85,10 +85,14 @@
         <!-- Logo et accueil -->
         <div class="mb-8 text-center">
             <a href="{{ route('accueil') }}" class="inline-block">
-                <div class="text-4xl mb-2">🏪</div>
+                @if($siteLogoUrl)
+                    <img src="{{ $siteLogoUrl }}" alt="{{ config('app.name') }}" class="mx-auto mb-2 max-h-16 max-w-48 object-contain">
+                @else
+                    <div class="text-4xl mb-2">🏪</div>
+                @endif
 
                 <h1 class="text-2xl font-bold ma-guest-brand">
-                    LeGrandMarché
+                    {{ config('app.name') }}
                 </h1>
             </a>
 
@@ -118,10 +122,17 @@
 
         <!-- Copyright -->
         <p class="text-xs mt-6">
-            © {{ date('Y') }} LeGrandMarché. Tous droits réservés.
+            © {{ date('Y') }} {{ config('app.name') }}. Tous droits réservés.
         </p>
+        <nav class="mt-4 flex flex-wrap justify-center gap-4 text-xs" aria-label="Documents juridiques publiés">
+            @foreach($publishedLegalDocuments as $legalDocument)
+                <a href="{{ route('legal.show', $legalDocument->slug) }}">{{ $legalDocument->title }}</a>
+            @endforeach
+        </nav>
 
     </div>
+
+    @include('components.cookie-consent-banner')
 
 </body>
 </html>

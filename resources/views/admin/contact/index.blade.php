@@ -12,6 +12,11 @@
                     {{ session('success') }}
                 </div>
             @endif
+            @if(session('error'))
+                <div class="rounded-xl p-4" style="background:#421f1f;color:#ffc9c9;" role="alert">
+                    {{ session('error') }}
+                </div>
+            @endif
 
             @if($errors->any())
                 <div class="rounded-xl p-4" style="background:#421f1f;color:#ffc9c9;" role="alert">
@@ -140,6 +145,24 @@
             </section>
 
             <section class="rounded-2xl border p-6 sm:p-8" style="background:#1c1c1c;border-color:#333333;">
+                <h2 class="text-xl font-bold" style="color:#bd984e;">Historique des réglages de contact</h2>
+                <p class="mt-2 text-sm text-gray-400">Journal des administrateurs et champs modifiés; les anciennes valeurs personnelles ne sont pas dupliquées ici.</p>
+                <div class="mt-4 space-y-3">
+                    @forelse($events as $event)
+                        <article class="rounded-xl border border-gray-700 p-4">
+                            <div class="flex flex-wrap justify-between gap-2 text-sm">
+                                <strong>{{ $event->actor?->name ?? 'Compte supprimé' }}</strong>
+                                <time class="text-gray-400">{{ $event->created_at->format('d/m/Y H:i:s') }}</time>
+                            </div>
+                            <p class="mt-2 text-sm text-gray-300">Champs modifiés : {{ implode(', ', $event->changed_fields) }}</p>
+                        </article>
+                    @empty
+                        <p class="text-sm text-gray-400">Aucune modification enregistrée.</p>
+                    @endforelse
+                </div>
+            </section>
+
+            <section class="rounded-2xl border p-6 sm:p-8" style="background:#1c1c1c;border-color:#333333;">
                 <h2 class="text-2xl font-bold" style="color:#bd984e;">Messages reçus</h2>
                 <p class="mt-2 text-sm" style="color:#aaaaaa;">Les 50 messages les plus récents.</p>
                 <div class="mt-5">
@@ -166,6 +189,32 @@
                                     destinataire non configuré lors de la réception
                                 @endif
                             </p>
+                            @if($submission->mail_last_error)
+                                <p class="mt-2 text-xs text-red-300">{{ $submission->mail_last_error }}</p>
+                            @endif
+                            @if($submission->mail_status === 'failed' && $submission->recipient_email)
+                                <form method="POST" action="{{ route('admin.contact.submissions.retry-email', $submission) }}" class="mt-3">
+                                    @csrf
+                                    <button class="rounded-lg border border-red-400 px-3 py-2 text-xs font-semibold text-red-200">
+                                        Rejouer le courriel en échec
+                                    </button>
+                                </form>
+                            @endif
+                            @if($submission->mailEvents->isNotEmpty())
+                                <details class="mt-3 text-xs text-gray-400">
+                                    <summary class="cursor-pointer">Historique des tentatives ({{ $submission->mail_attempt_count }})</summary>
+                                    <ul class="mt-2 space-y-1">
+                                        @foreach($submission->mailEvents as $mailEvent)
+                                            <li>
+                                                {{ $mailEvent->created_at->format('d/m/Y H:i:s') }} · {{ $mailEvent->status }}
+                                                @if($mailEvent->actor)
+                                                    · {{ $mailEvent->actor->name }}
+                                                @endif
+                                            </li>
+                                        @endforeach
+                                    </ul>
+                                </details>
+                            @endif
                         </article>
                     @empty
                         <p class="text-gray-400">Aucun message reçu pour le moment.</p>

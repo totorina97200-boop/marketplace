@@ -5,16 +5,19 @@ namespace Tests\Feature;
 use App\Models\Boutique;
 use App\Models\Categorie;
 use App\Models\DemandeCommercant;
+use App\Models\LegalAcceptance;
 use App\Models\Produit;
 use App\Models\User;
 use Database\Seeders\CategorieSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
 use Tests\TestCase;
+use Tests\Support\CreatesPublishedLegalDocuments;
 
 class CategoryMarketplaceTest extends TestCase
 {
     use RefreshDatabase;
+    use CreatesPublishedLegalDocuments;
 
     protected function setUp(): void
     {
@@ -168,11 +171,47 @@ class CategoryMarketplaceTest extends TestCase
             ->assertJsonMissing(['id' => $child->id, 'nom' => $child->nom]);
     }
 
+    public function test_merchant_cannot_create_a_supplier_cost_without_a_currency(): void
+    {
+        $merchant = User::factory()->create(['role' => 'commercant']);
+        $this->createBoutique($merchant);
+        $parent = Categorie::where('nom', 'Mode et accessoires')->firstOrFail();
+        $child = $parent->sousCategories()->where('nom', 'Vêtements femme')->firstOrFail();
+
+        $this->actingAs($merchant)
+            ->from(route('commercant.produits.create'))
+            ->post(route('commercant.produits.store'), [
+                'nom' => 'Produit coût sans devise',
+                'categorie_parent_id' => $parent->id,
+                'categorie_id' => $child->id,
+                'prix' => 25,
+                'stock' => 1,
+                'express_enabled' => false,
+                'preparation_delay' => 'immediate',
+                'weight' => 500,
+                'weight_unit' => 'g',
+                'length_cm' => 10,
+                'width_cm' => 10,
+                'height_cm' => 10,
+                'variantes' => [[
+                    'nom' => 'Standard',
+                    'supplier_cost' => 12.50,
+                    'stock' => 1,
+                    'actif' => 1,
+                ]],
+            ])
+            ->assertRedirect(route('commercant.produits.create'))
+            ->assertSessionHasErrors('variantes.0.supplier_cost_currency');
+
+        $this->assertDatabaseMissing('produits', ['nom' => 'Produit coût sans devise']);
+    }
+
     public function test_shop_application_and_approval_preserve_type_category_and_specialties(): void
     {
         $user = User::factory()->create();
         $admin = User::factory()->create(['role' => 'admin']);
         $specialite = Categorie::where('nom', 'Vêtements femme')->firstOrFail();
+        $merchantTerms = $this->publishLegalDocument('merchant_terms');
 
         $this->actingAs($user)
             ->post(route('commercant.demande.store'), [
@@ -184,11 +223,18 @@ class CategoryMarketplaceTest extends TestCase
                 'type_boutique' => 'artisan',
                 'categorie_boutique' => 'Mode et accessoires',
                 'specialites' => [$specialite->id],
+                'merchant_terms_accepted' => '1',
+                'merchant_terms_version_id' => $merchantTerms->id,
             ])
             ->assertRedirect(route('commercant.demande'));
 
         $demande = DemandeCommercant::where('user_id', $user->id)->firstOrFail();
         $this->assertSame([$specialite->id], $demande->specialites()->pluck('categories.id')->all());
+        $acceptance = LegalAcceptance::query()->sole();
+        $this->assertSame($merchantTerms->id, $acceptance->legal_document_version_id);
+        $this->assertSame($user->id, $acceptance->user_id);
+        $this->assertSame('merchant_application', $acceptance->purpose);
+        $this->assertNotNull($acceptance->accepted_at);
 
         $this->actingAs($admin)
             ->post(route('admin.demandes.accepter', $demande), [

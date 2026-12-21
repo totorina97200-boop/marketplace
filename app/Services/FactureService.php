@@ -260,7 +260,7 @@ class FactureService
                 $lineTotalCents = $unitPriceCents * (int) $ligne->quantite;
 
                 return [
-                    'name' => $ligne->produit?->nom ?? 'Produit #'.$ligne->produit_id,
+                    'name' => $ligne->designation(),
                     'quantity' => (int) $ligne->quantite,
                     'unit_price' => number_format($unitPriceCents / 100, 2, '.', ''),
                     'total' => number_format($lineTotalCents / 100, 2, '.', ''),

@@ -10,11 +10,15 @@ use App\Models\DeliveryPackage;
 use App\Models\DeliveryPackageLine;
 use App\Models\LigneCommande;
 use App\Models\Produit;
+use App\Models\ProduitVariante;
 use App\Models\User;
 use App\Services\CommissionService;
 use App\Services\DeliveryQuoteService;
+use App\Services\StockCommandeService;
+use App\Support\PanierArticleKey;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
@@ -40,32 +44,32 @@ class CommandeController extends Controller
                 ->with('error', 'Ton panier est vide.');
         }
 
-        $produits = Produit::query()
-            ->whereIn('id', array_keys($panier))
-            ->where('actif', true)
-            ->get()
-            ->keyBy('id');
+        try {
+            $articlesResolus = $this->resolveBasketItems($panier);
+        } catch (ValidationException $exception) {
+            $message = collect($exception->errors())->flatten()->first()
+                ?? 'Un produit ou une quantité de ton panier n’est plus disponible.';
+
+            return redirect()->route('panier.index')->with('error', $message);
+        }
         $articles = [];
         $sousTotalCentimes = 0;
 
-        foreach ($panier as $id => $article) {
-            $produit = $produits->get($id);
-            $quantite = (int) ($article['quantite'] ?? 0);
-
-            if (! $produit || $quantite < 1 || $quantite > $produit->stock) {
-                return redirect()
-                    ->route('panier.index')
-                    ->with('error', 'Un produit ou une quantité de ton panier n’est plus disponible.');
-            }
-
-            $prixCentimes = (int) round((float) $produit->prix * 100);
-            $sousTotalCentimes += $prixCentimes * $quantite;
+        foreach ($articlesResolus as $article) {
+            $sousTotalCentimes += $article['prix_centimes'] * $article['quantite'];
             $articles[] = [
-                'produit' => $produit,
-                'quantite' => $quantite,
-                'sous_total' => $prixCentimes * $quantite / 100,
+                ...$article,
+                'sous_total' => $article['prix_centimes'] * $article['quantite'] / 100,
             ];
         }
+
+        if ($sousTotalCentimes > (int) config('services.stripe.maximum_amount_minor')) {
+            return redirect()
+                ->route('panier.index')
+                ->with('error', 'Le montant dépasse le plafond pris en charge par Stripe.');
+        }
+
+        $checkoutAttemptKey = $this->prepareCheckoutAttemptKey();
 
         $destinations = DeliveryDestination::query()
             ->where('active', true)
@@ -103,7 +107,13 @@ class CommandeController extends Controller
 
         $sousTotal = $sousTotalCentimes / 100;
 
-        return view('commandes.create', compact('articles', 'destinations', 'coordonnees', 'sousTotal'));
+        return view('commandes.create', compact(
+            'articles',
+            'destinations',
+            'coordonnees',
+            'sousTotal',
+            'checkoutAttemptKey'
+        ));
     }
 
     public function deliveryRates(Request $request, DeliveryQuoteService $deliveryQuoteService)
@@ -167,26 +177,18 @@ class CommandeController extends Controller
             ]);
         }
 
-        $products = Produit::whereIn('id', array_keys($panier))
-            ->where('actif', true)
-            ->get()
-            ->keyBy('id');
-        $items = [];
-        $subtotalCentimes = 0;
+        $items = $this->resolveBasketItems($panier);
+        $subtotalCentimes = collect($items)->sum(
+            fn (array $item): int => $item['prix_centimes'] * $item['quantite']
+        );
 
-        foreach ($panier as $id => $article) {
-            $product = $products->get($id);
-            $quantity = (int) ($article['quantite'] ?? 0);
-
-            if (! $product || $quantity < 1 || $quantity > $product->stock) {
-                throw ValidationException::withMessages([
-                    'panier' => 'Un produit ou une quantité de ton panier n’est plus disponible.',
-                ]);
-            }
-
-            $items[] = ['produit' => $product, 'quantite' => $quantity];
-            $subtotalCentimes += (int) round((float) $product->prix * 100) * $quantity;
+        if ($subtotalCentimes > (int) config('services.stripe.maximum_amount_minor')) {
+            throw ValidationException::withMessages([
+                'panier' => 'Le montant dépasse le plafond pris en charge par Stripe.',
+            ]);
         }
+
+        $this->prepareCheckoutAttemptKey();
 
         $quotes = [];
         $modeErrors = [];
@@ -287,10 +289,44 @@ class CommandeController extends Controller
     public function store(
         Request $request,
         CommissionService $commissionService,
-        DeliveryQuoteService $deliveryQuoteService
+        DeliveryQuoteService $deliveryQuoteService,
+        StockCommandeService $stockCommandeService
     ) {
         $isAuthenticated = $request->user() !== null;
         $createAccount = ! $isAuthenticated && $request->boolean('create_account');
+        $sessionCheckoutKey = (string) session()->get('checkout_attempt_key', '');
+        $submittedCheckoutToken = $request->input('checkout_token');
+
+        if (
+            $sessionCheckoutKey !== '' &&
+            is_string($submittedCheckoutToken) &&
+            ! hash_equals($sessionCheckoutKey, $submittedCheckoutToken)
+        ) {
+            throw ValidationException::withMessages([
+                'checkout_token' => 'Cette session de commande a expiré. Vérifie ton panier et réessaie.',
+            ]);
+        }
+
+        if ($sessionCheckoutKey !== '') {
+            $commandeExistante = Commande::query()
+                ->where('checkout_idempotency_key', $sessionCheckoutKey)
+                ->first();
+
+            if ($commandeExistante) {
+                abort_unless(
+                    $commandeExistante->user_id === null ||
+                    (int) $commandeExistante->user_id === (int) $request->user()?->id,
+                    403
+                );
+                session()->put(
+                    'order_access_tokens.'.$commandeExistante->id,
+                    $commandeExistante->tracking_token
+                );
+
+                return redirect()->route('paiements.create', $commandeExistante);
+            }
+        }
+
         $emailRules = [
             $isAuthenticated ? 'nullable' : 'required',
             'email',
@@ -315,6 +351,7 @@ class CommandeController extends Controller
             'delivery_mode' => ['required', 'in:normal,express'],
             'create_account' => ['sometimes', 'boolean'],
             'password' => [Rule::requiredIf($createAccount), 'nullable', 'string', 'min:8', 'confirmed'],
+            'checkout_token' => ['nullable', 'string', 'size:64'],
         ]);
 
         $panier = $this->checkoutBasket();
@@ -324,6 +361,40 @@ class CommandeController extends Controller
             return redirect()
                 ->route('panier.index')
                 ->with('error', 'Ton panier est vide.');
+        }
+
+        $checkoutAttemptKey = (string) session()->get('checkout_attempt_key', '');
+
+        if ($checkoutAttemptKey === '') {
+            $checkoutAttemptKey = Str::random(64);
+            session()->put('checkout_attempt_key', $checkoutAttemptKey);
+        }
+
+        if (
+            isset($donnees['checkout_token']) &&
+            ! hash_equals($checkoutAttemptKey, $donnees['checkout_token'])
+        ) {
+            throw ValidationException::withMessages([
+                'checkout_token' => 'Cette session de commande a expiré. Vérifie ton panier et réessaie.',
+            ]);
+        }
+
+        $commandeExistante = Commande::query()
+            ->where('checkout_idempotency_key', $checkoutAttemptKey)
+            ->first();
+
+        if ($commandeExistante) {
+            abort_unless(
+                $commandeExistante->user_id === null ||
+                (int) $commandeExistante->user_id === (int) $request->user()?->id,
+                403
+            );
+            session()->put(
+                'order_access_tokens.'.$commandeExistante->id,
+                $commandeExistante->tracking_token
+            );
+
+            return redirect()->route('paiements.create', $commandeExistante);
         }
 
         [$prenomProfil, $nomProfil] = array_pad(
@@ -349,60 +420,22 @@ class CommandeController extends Controller
             ]);
         }
 
-        $commande = DB::transaction(function () use (
-            $donnees,
-            $panier,
-            $commissionService,
-            $deliveryQuoteService,
-            $devisEnSession,
-            $createAccount,
-            $trackingToken
-        ) {
-            $totalCentimes = 0;
-            $produits = [];
-
-            // Vérifier les produits et préparer les montants.
-            foreach ($panier as $id => $article) {
-                $produit = Produit::whereKey($id)->lockForUpdate()->first();
-
-                if (! $produit || ! $produit->actif) {
-                    throw ValidationException::withMessages([
-                        'panier' => 'Un produit de ton panier n’est plus disponible.',
-                    ]);
-                }
-
-                $quantite = (int) ($article['quantite'] ?? 0);
-
-                if ($quantite < 1) {
-                    throw ValidationException::withMessages([
-                        'panier' => 'Une quantité de produit est invalide.',
-                    ]);
-                }
-
-                if (! $produit->boutique_id) {
-                    throw ValidationException::withMessages([
-                        'panier' => 'Un produit ne possède pas de boutique valide.',
-                    ]);
-                }
-
-                $prixCentimes = (int) round(
-                    (float) $produit->prix * 100
-                );
-
-                if ($prixCentimes <= 0) {
-                    throw ValidationException::withMessages([
-                        'panier' => 'Un produit possède un prix invalide.',
-                    ]);
-                }
-
-                $totalCentimes += $prixCentimes * $quantite;
-
-                $produits[] = [
-                    'produit' => $produit,
-                    'quantite' => $quantite,
-                    'prix' => $prixCentimes / 100,
-                ];
-            }
+        try {
+            $commande = DB::transaction(function () use (
+                $donnees,
+                $panier,
+                $commissionService,
+                $deliveryQuoteService,
+                $stockCommandeService,
+                $devisEnSession,
+                $createAccount,
+                $trackingToken,
+                $checkoutAttemptKey
+            ) {
+            $produits = $this->resolveBasketItems($panier, true);
+            $totalCentimes = collect($produits)->sum(
+                fn (array $article): int => $article['prix_centimes'] * $article['quantite']
+            );
 
             if ($totalCentimes <= 0) {
                 throw ValidationException::withMessages([
@@ -456,6 +489,13 @@ class CommandeController extends Controller
             }
 
             $payableTotalCentimes = $totalCentimes + $deliveryFeeCentimes;
+
+            if ($payableTotalCentimes > (int) config('services.stripe.maximum_amount_minor')) {
+                throw ValidationException::withMessages([
+                    'panier' => 'Le montant dépasse le plafond pris en charge par Stripe.',
+                ]);
+            }
+
             $userId = auth()->id();
 
             if ($createAccount) {
@@ -471,6 +511,7 @@ class CommandeController extends Controller
             // Créer la commande.
             $commande = Commande::create([
                 'numero' => 'CMD-'.strtoupper(Str::random(10)),
+                'checkout_idempotency_key' => $checkoutAttemptKey,
                 'user_id' => $userId,
                 'customer_first_name' => $donnees['first_name'] ?: null,
                 'customer_last_name' => $donnees['last_name'] ?: null,
@@ -530,29 +571,28 @@ class CommandeController extends Controller
             $lignes = [];
             foreach ($produits as $article) {
                 $produit = $article['produit'];
-
-                $stockModifie = Produit::whereKey($produit->id)
-                    ->where('actif', true)
-                    ->where('stock', '>=', $article['quantite'])
-                    ->decrement('stock', $article['quantite']);
-
-                if ($stockModifie === 0) {
-                    throw ValidationException::withMessages([
-                        'panier' => 'Le stock est insuffisant pour le produit : '
-                            .$produit->nom,
-                    ]);
-                }
+                $stockCommandeService->reserverStock(
+                    $produit,
+                    $article['variante'],
+                    (int) $article['quantite']
+                );
 
                 $lignes[] = LigneCommande::create([
                     'commande_id' => $commande->id,
                     'produit_id' => $produit->id,
+                    'produit_variante_id' => $article['variante']?->id,
                     'boutique_id' => $produit->boutique_id,
                     'quantite' => $article['quantite'],
                     'prix_unitaire' => $article['prix'],
+                    'nom_produit_snapshot' => $produit->nom,
+                    'nom_variante_snapshot' => $article['variante']?->nom,
+                    'sku_variante_snapshot' => $article['variante']?->sku,
+                    'options_snapshot' => $article['options'] ?? null,
+                    'personnalisation_snapshot' => $article['personnalisation'] ?? null,
                 ]);
             }
 
-            $lignes = LigneCommande::with('produit')
+            $lignes = LigneCommande::with('produit', 'variante')
                 ->whereIn('id', collect($lignes)->pluck('id'))
                 ->get();
 
@@ -614,7 +654,23 @@ class CommandeController extends Controller
             ]);
 
             return $commande;
-        });
+            });
+        } catch (QueryException $exception) {
+            $commande = Commande::query()
+                ->where('checkout_idempotency_key', $checkoutAttemptKey)
+                ->first();
+
+            if (! $commande) {
+                throw $exception;
+            }
+
+            abort_unless(
+                $commande->user_id === null ||
+                (int) $commande->user_id === (int) $request->user()?->id,
+                403
+            );
+            $trackingToken = $commande->tracking_token;
+        }
 
         session()->put('order_access_tokens.'.$commande->id, $trackingToken);
 
@@ -714,6 +770,174 @@ class CommandeController extends Controller
             : session()->get('panier', []);
     }
 
+    private function prepareCheckoutAttemptKey(): string
+    {
+        $checkoutAttemptKey = (string) session()->get('checkout_attempt_key', '');
+
+        if (
+            $checkoutAttemptKey === '' ||
+            Commande::query()->where('checkout_idempotency_key', $checkoutAttemptKey)->exists()
+        ) {
+            $checkoutAttemptKey = Str::random(64);
+            session()->put('checkout_attempt_key', $checkoutAttemptKey);
+        }
+
+        return $checkoutAttemptKey;
+    }
+
+    /**
+     * Resolve client-supplied basket data against current product and variant records.
+     *
+     * @return array<int, array{
+     *     produit: Produit,
+     *     variante: ProduitVariante|null,
+     *     quantite: int,
+     *     prix_centimes: int,
+     *     prix: float,
+     *     prix_unitaire: float
+     * }>
+     */
+    private function resolveBasketItems(array $basket, bool $lockForUpdate = false): array
+    {
+        $identifiersByKey = [];
+
+        foreach ($basket as $key => $item) {
+            $identifiers = PanierArticleKey::parse($key);
+
+            if ($identifiers === null) {
+                throw ValidationException::withMessages([
+                    'panier' => 'Un article du panier n’est pas valide.',
+                ]);
+            }
+
+            $identifiersByKey[(string) $key] = $identifiers;
+        }
+
+        $productIds = collect($identifiersByKey)
+            ->pluck('produit_id')
+            ->unique()
+            ->sort()
+            ->values();
+
+        $productsQuery = Produit::query()
+            ->whereIn('id', $productIds)
+            ->orderBy('id');
+
+        if ($lockForUpdate) {
+            $productsQuery->lockForUpdate();
+        }
+
+        $products = $productsQuery->get()->keyBy('id');
+        $variantsQuery = ProduitVariante::query()
+            ->whereIn('produit_id', $productIds)
+            ->orderBy('produit_id')
+            ->orderBy('id');
+
+        if ($lockForUpdate) {
+            $variantsQuery->lockForUpdate();
+        }
+
+        $variants = $variantsQuery->get()->groupBy('produit_id');
+        $resolved = [];
+        $quantitiesByProduct = [];
+
+        foreach ($identifiersByKey as $key => $identifiers) {
+            $product = $products->get($identifiers['produit_id']);
+            $item = $basket[$key];
+
+            if (! is_array($item)) {
+                throw ValidationException::withMessages([
+                    'panier' => 'Un article du panier n’est pas valide.',
+                ]);
+            }
+
+            $quantity = filter_var(
+                $item['quantite'] ?? null,
+                FILTER_VALIDATE_INT
+            );
+
+            if (
+                ! $product ||
+                ! $product->isPubliclyAvailable() ||
+                ! $product->boutique_id ||
+                $quantity === false ||
+                $quantity < 1 ||
+                $quantity > 99
+            ) {
+                throw ValidationException::withMessages([
+                    'panier' => 'Un produit, une quantité ou une boutique du panier n’est plus valide.',
+                ]);
+            }
+
+            $productVariants = $variants->get($product->id, collect());
+            $product->setRelation('variantes', $productVariants);
+            $activeVariants = $productVariants->where('actif', true);
+            $variantId = $identifiers['variante_id'];
+            $variant = $variantId === null
+                ? null
+                : $productVariants->firstWhere('id', $variantId);
+
+            if (
+                $product->hasUnmappedCjVariants() ||
+                ($activeVariants->isNotEmpty() && (! $variant || ! $variant->actif)) ||
+                ($activeVariants->isEmpty() && $productVariants->isNotEmpty()) ||
+                ($variantId !== null && (! $variant || ! $variant->actif))
+            ) {
+                throw ValidationException::withMessages([
+                    'panier' => 'Une variante sélectionnée n’est plus disponible.',
+                ]);
+            }
+
+            $personalisation = trim((string) ($item['personnalisation'] ?? ''));
+            if ($product->personnalisation_active && $personalisation === '') {
+                throw ValidationException::withMessages([
+                    'panier' => 'Une personnalisation est requise pour ce produit.',
+                ]);
+            }
+
+            $price = $variant
+                ? $variant->effectivePriceCents((float) $product->prix_actuel) / 100
+                : (float) $product->prix_actuel;
+            $priceInCents = (int) round((float) $price * 100);
+            $stock = (int) ($variant?->stock ?? $product->availableStock());
+
+            if ($priceInCents <= 0 || $quantity > $stock) {
+                throw ValidationException::withMessages([
+                    'panier' => 'Le prix ou le stock d’un article n’est plus valide.',
+                ]);
+            }
+
+            $quantitiesByProduct[$product->id] = ($quantitiesByProduct[$product->id] ?? 0) + $quantity;
+
+            if ($quantitiesByProduct[$product->id] > 99) {
+                throw ValidationException::withMessages([
+                    'panier' => 'La quantité totale d’un produit dépasse la limite autorisée.',
+                ]);
+            }
+
+            $resolved[] = [
+                'produit' => $product,
+                'variante' => $variant,
+                'options' => is_array($variant?->options) ? $variant->options : [],
+                'personnalisation' => $personalisation !== '' ? $personalisation : null,
+                'quantite' => $quantity,
+                'prix_centimes' => $priceInCents,
+                'prix' => $priceInCents / 100,
+                'prix_unitaire' => $priceInCents / 100,
+            ];
+        }
+
+        usort($resolved, static function (array $left, array $right): int {
+            $productComparison = $left['produit']->id <=> $right['produit']->id;
+
+            return $productComparison !== 0
+                ? $productComparison
+                : ($left['variante']?->id ?? 0) <=> ($right['variante']?->id ?? 0);
+        });
+
+        return $resolved;
+    }
+
     private function basketSignature(
         string $destinationCode,
         string $mode,
@@ -722,15 +946,22 @@ class CommandeController extends Controller
         string $postalCode
     ): string {
         $lines = collect($items)
-            ->map(function ($item) {
+            ->map(function (array $item) {
                 $product = $item['produit'];
+                $variant = $item['variante'] ?? null;
 
                 return [
                     'product_id' => (int) $product->id,
+                    'product_name' => $product->nom,
+                    'variant_id' => $variant?->id,
+                    'variant_name' => $variant?->nom,
+                    'variant_sku' => $variant?->sku,
+                    'variant_options' => $item['options'] ?? null,
+                    'personalisation' => $item['personnalisation'] ?? null,
                     'quantity' => (int) $item['quantite'],
-                    'unit_price_cents' => (int) round(
+                    'unit_price_cents' => (int) ($item['prix_centimes'] ?? round(
                         (float) ($item['prix_unitaire'] ?? $item['prix'] ?? $product->prix) * 100
-                    ),
+                    )),
                     'weight_grams' => (int) $product->weight_grams,
                     'dimensions_cm' => [
                         (float) $product->length_cm,
@@ -742,7 +973,6 @@ class CommandeController extends Controller
                     'preparation_hours' => $product->preparation_hours,
                 ];
             })
-            ->sortBy('product_id')
             ->values()
             ->all();
 

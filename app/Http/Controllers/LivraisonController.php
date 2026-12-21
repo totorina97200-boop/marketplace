@@ -3,64 +3,38 @@
 namespace App\Http\Controllers;
 
 use App\Models\Commande;
+use App\Models\CommandeDocument;
+use App\Models\DeliveryEvent;
 use App\Services\TransfertStripeService;
 use Illuminate\Http\RedirectResponse;
-use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Storage;
 use Throwable;
 
 class LivraisonController extends Controller
 {
-    public function confirmerClient(
-        Commande $commande,
-        TransfertStripeService $transfertService
-    ): RedirectResponse {
-        abort_unless(
-            (int) $commande->user_id === (int) auth()->id(),
-            403
-        );
-
-        return $this->confirmer($commande, 'client', $transfertService);
-    }
-
     public function confirmerAdmin(
         Commande $commande,
         TransfertStripeService $transfertService
     ): RedirectResponse {
+        $user = auth()->user();
+
         abort_unless(
-            auth()->user()?->role === 'admin',
+            $user?->role === 'admin',
             403
         );
 
-        return $this->confirmer($commande, 'admin', $transfertService);
-    }
-
-    public function confirmerClientInvite(
-        Request $request,
-        string $token,
-        TransfertStripeService $transfertService
-    ): RedirectResponse {
-        $tokenHash = hash('sha256', $token);
-        $commande = Commande::query()
-            ->where('tracking_token_hash', $tokenHash)
-            ->firstOrFail();
-
-        abort_unless(
-            hash_equals((string) $commande->tracking_token_hash, $tokenHash),
-            404
-        );
-
-        return $this->confirmer($commande, 'client', $transfertService);
+        return $this->confirmer($commande, (int) $user->id, $transfertService);
     }
 
     private function confirmer(
         Commande $commande,
-        string $acteur,
+        int $actorId,
         TransfertStripeService $transfertService
     ): RedirectResponse {
         try {
-            DB::transaction(function () use ($commande, $acteur) {
+            DB::transaction(function () use ($commande, $actorId) {
                 $commandeVerrouillee = Commande::whereKey($commande->id)
                     ->lockForUpdate()
                     ->firstOrFail();
@@ -71,11 +45,23 @@ class LivraisonController extends Controller
                     );
                 }
 
+                $this->assertDeliveryProofs($commandeVerrouillee);
+
                 if (! $commandeVerrouillee->livraison_confirmee) {
                     $commandeVerrouillee->update([
                         'livraison_confirmee' => true,
-                        'livraison_confirmee_par' => $acteur,
+                        'livraison_confirmee_par' => 'admin',
                         'livraison_confirmee_le' => now(),
+                        'livraison_confirmee_par_user_id' => $actorId,
+                    ]);
+
+                    DeliveryEvent::create([
+                        'commande_id' => $commandeVerrouillee->id,
+                        'stage' => 'delivery_confirmed',
+                        'actor_id' => $actorId,
+                        'actor_label' => 'Administrateur',
+                        'details' => 'Confirmation après vérification des preuves privées de livraison de tous les colis.',
+                        'occurred_at' => now(),
                     ]);
                 }
             });
@@ -105,25 +91,46 @@ class LivraisonController extends Controller
             }
 
             $transfertsTraites = 0;
+            $transfertsEnErreur = 0;
 
             foreach ($paiements as $paiement) {
-                if ($paiement->statut_paiement === 'transfere') {
-                    continue;
+                $transfertDejaConfirme = ! empty($paiement->stripe_transfer_id);
+
+                try {
+                    $transfertService->transferer(
+                        $paiement,
+                        $commande->stripe_payment_intent_id
+                    );
+
+                    if (! $transfertDejaConfirme) {
+                        $transfertsTraites++;
+                    }
+                } catch (Throwable $exception) {
+                    $transfertsEnErreur++;
+                    Log::warning('Transfert de boutique bloqué après confirmation de livraison.', [
+                        'commande_id' => $commande->id,
+                        'paiement_boutique_id' => $paiement->id,
+                        'boutique_id' => $paiement->boutique_id,
+                        'stripe_transfer_id' => $paiement->stripe_transfer_id,
+                        'error' => $exception->getMessage(),
+                    ]);
                 }
-
-                $transfertService->transferer(
-                    $paiement,
-                    $commande->stripe_payment_intent_id
-                );
-
-                $transfertsTraites++;
             }
 
             Log::info('Traitement des transferts après confirmation de livraison.', [
                 'commande_id' => $commande->id,
                 'confirme_par' => $commande->livraison_confirmee_par,
+                'confirme_par_user_id' => $commande->livraison_confirmee_par_user_id,
                 'transferts_traites' => $transfertsTraites,
+                'transferts_en_erreur' => $transfertsEnErreur,
             ]);
+
+            if ($transfertsEnErreur > 0) {
+                return back()->with(
+                    'error',
+                    'Livraison confirmée. Certains transferts sont bloqués et exigent une vérification administrative.'
+                );
+            }
 
             return back()->with(
                 'success',
@@ -141,6 +148,51 @@ class LivraisonController extends Controller
             return back()->with(
                 'error',
                 'Une erreur est survenue. Consulte les journaux avant de réessayer.'
+            );
+        }
+    }
+
+    private function assertDeliveryProofs(Commande $commande): void
+    {
+        $packageIds = $commande->deliveryPackages()
+            ->lockForUpdate()
+            ->pluck('id');
+
+        if ($packageIds->isEmpty()) {
+            throw new \RuntimeException(
+                'Aucun colis n’est enregistré pour cette commande.'
+            );
+        }
+
+        $deliveredPackageIds = DeliveryEvent::query()
+            ->where('commande_id', $commande->id)
+            ->whereIn('package_id', $packageIds)
+            ->where('stage', 'delivered')
+            ->whereNotNull('actor_id')
+            ->whereNotNull('details')
+            ->where('details', '<>', '')
+            ->whereNotNull('occurred_at')
+            ->distinct()
+            ->pluck('package_id');
+        $proofPackageIds = CommandeDocument::query()
+            ->where('commande_id', $commande->id)
+            ->whereIn('package_id', $packageIds)
+            ->where('document_type', 'delivery_proof')
+            ->get(['package_id', 'storage_path'])
+            ->filter(
+                fn (CommandeDocument $document): bool => is_string($document->storage_path)
+                    && $document->storage_path !== ''
+                    && Storage::disk('private')->exists($document->storage_path)
+            )
+            ->pluck('package_id')
+            ->unique();
+
+        if (
+            $deliveredPackageIds->count() !== $packageIds->count()
+            || $proofPackageIds->count() !== $packageIds->count()
+        ) {
+            throw new \RuntimeException(
+                'Chaque colis doit disposer d’un événement livré audité et d’une preuve privée avant la confirmation.'
             );
         }
     }

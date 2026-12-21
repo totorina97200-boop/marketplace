@@ -6,6 +6,7 @@ use App\Models\Categorie;
 use App\Models\DemandeCommercant;
 use App\Models\User;
 use App\Notifications\NouvelleDemandeCommercant;
+use App\Services\LegalConsentService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -14,8 +15,9 @@ use Illuminate\Validation\ValidationException;
 class DemandeCommercantController extends Controller
 {
     // Afficher le formulaire de demande
-    public function create(Request $request)
+    public function create(Request $request, LegalConsentService $legalConsentService)
     {
+        $merchantTermsVersion = $legalConsentService->currentVersion('merchant_terms');
         $demande = DemandeCommercant::where(
             'user_id',
             $request->user()->id
@@ -35,12 +37,13 @@ class DemandeCommercantController extends Controller
             'demande',
             'typesBoutique',
             'categoriesBoutique',
-            'specialites'
+            'specialites',
+            'merchantTermsVersion'
         ));
     }
 
     // Enregistrer la demande
-    public function store(Request $request)
+    public function store(Request $request, LegalConsentService $legalConsentService)
     {
         $user = $request->user();
 
@@ -54,6 +57,9 @@ class DemandeCommercantController extends Controller
             return redirect()->route('commercant.demande')
                 ->with('error', 'Tu as déjà envoyé une demande.');
         }
+
+        $merchantTermsVersion = $legalConsentService
+            ->requireCurrentVersions(['merchant_terms'])['merchant_terms'];
 
         // Vérifier les informations du formulaire
         $donnees = $request->validate([
@@ -75,7 +81,14 @@ class DemandeCommercantController extends Controller
                 'distinct',
                 Rule::exists('categories', 'id')->where('active', true),
             ],
+            'merchant_terms_accepted' => ['required', 'accepted'],
+            'merchant_terms_version_id' => ['required', 'integer'],
         ]);
+        $legalConsentService->assertSubmittedVersion(
+            $donnees['merchant_terms_version_id'],
+            $merchantTermsVersion,
+            'merchant_terms_version_id'
+        );
 
         $this->validerSpecialites($donnees['specialites']);
 
@@ -85,12 +98,25 @@ class DemandeCommercantController extends Controller
 
         $specialiteIds = $donnees['specialites'];
         unset($donnees['specialites']);
+        unset($donnees['merchant_terms_accepted'], $donnees['merchant_terms_version_id']);
         $donnees['user_id'] = $user->id;
         $donnees['statut'] = 'en_attente';
 
-        $demande = DB::transaction(function () use ($donnees, $specialiteIds) {
+        $demande = DB::transaction(function () use (
+            $donnees,
+            $specialiteIds,
+            $merchantTermsVersion,
+            $legalConsentService,
+            $user
+        ) {
             $demande = DemandeCommercant::create($donnees);
             $demande->specialites()->sync($specialiteIds);
+            $legalConsentService->recordAcceptance(
+                $merchantTermsVersion,
+                $user->id,
+                null,
+                'merchant_application'
+            );
 
             return $demande;
         });

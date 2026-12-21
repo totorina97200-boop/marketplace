@@ -5,31 +5,42 @@ namespace Tests\Feature;
 use App\Mail\GuestOrderConfirmation;
 use App\Models\Boutique;
 use App\Models\Commande;
+use App\Models\CommandeDocument;
 use App\Models\DeliveryDestination;
+use App\Models\DeliveryEvent;
 use App\Models\DeliveryEventType;
 use App\Models\DeliveryPackage;
 use App\Models\DeliveryPackageLine;
 use App\Models\DeliveryRate;
 use App\Models\DeliveryRateSupplement;
 use App\Models\DeliverySetting;
+use App\Models\LegalAcceptance;
 use App\Models\LigneCommande;
 use App\Models\PaiementBoutique;
 use App\Models\Produit;
+use App\Models\ProduitVariante;
+use App\Models\StripeFinancialAllocation;
+use App\Models\StripeFinancialRecord;
 use App\Models\User;
 use App\Services\DeliveryQuoteService;
 use App\Services\ExchangeRateService;
 use App\Services\TransfertStripeService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Tests\TestCase;
+use Tests\Support\CreatesPublishedLegalDocuments;
 
 class DeliveryWorkflowTest extends TestCase
 {
     use RefreshDatabase;
+    use CreatesPublishedLegalDocuments;
 
     protected function setUp(): void
     {
@@ -97,6 +108,39 @@ class DeliveryWorkflowTest extends TestCase
             'region' => 'Caraïbes',
             'classification' => 'Territoire français',
         ]);
+    }
+
+    public function test_daily_delivery_capacity_uses_the_martinique_calendar_day(): void
+    {
+        config(['services.delivery.timezone' => 'America/Martinique']);
+        $this->travelTo(Carbon::parse('2026-12-20 02:00:00', 'UTC'));
+
+        $product = $this->product();
+        $destination = DeliveryDestination::where('code', 'MQ')->firstOrFail();
+        $destination->update(['active' => true]);
+        $rate = $this->rate($destination, 'normal', ['daily_capacity' => 1]);
+        $commande = Commande::create([
+            'numero' => 'CAP-'.Str::uuid(),
+            'total' => 25.00,
+            'delivery_rate_id' => $rate->id,
+            'statut' => 'en_attente',
+            'statut_paiement' => 'en_attente',
+        ]);
+        DB::table('commandes')
+            ->where('id', $commande->id)
+            ->update(['created_at' => '2026-12-20 01:00:00']);
+
+        try {
+            app(DeliveryQuoteService::class)->quote(
+                'MQ',
+                'Fort-de-France',
+                'normal',
+                [['produit' => $product, 'quantite' => 1]]
+            );
+            $this->fail('The local delivery day capacity must count UTC timestamps after midnight.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('livraison', $exception->errors());
+        }
     }
 
     public function test_guest_can_buy_directly_without_changing_cart_and_webhook_confirms_payment(): void
@@ -643,6 +687,7 @@ class DeliveryWorkflowTest extends TestCase
     public function test_checkout_sends_the_exact_stored_product_and_delivery_total_to_stripe(): void
     {
         [$customer, $commande] = $this->checkoutOrder();
+        $legalFields = $this->legalCheckoutFields();
         $lineItems = null;
         $checkoutParameters = null;
         $stripeClient = \Mockery::mock(\Stripe\HttpClient\ClientInterface::class);
@@ -678,7 +723,7 @@ class DeliveryWorkflowTest extends TestCase
 
         try {
             $this->actingAs($customer)
-                ->post(route('paiements.checkout', $commande))
+                ->post(route('paiements.checkout', $commande), $legalFields)
                 ->assertRedirect('https://checkout.stripe.com/c/pay/cs_test_shipping_total');
         } finally {
             \Stripe\ApiRequestor::setHttpClient(null);
@@ -714,6 +759,12 @@ class DeliveryWorkflowTest extends TestCase
             $checkoutParameters['cancel_url']
         );
         $this->assertSame('cs_test_shipping_total', $commande->fresh()->stripe_checkout_session_id);
+        $acceptance = LegalAcceptance::query()->sole();
+        $this->assertSame($legalFields['legal_terms_version_id'], $acceptance->legal_document_version_id);
+        $this->assertSame($customer->id, $acceptance->user_id);
+        $this->assertSame($commande->id, $acceptance->commande_id);
+        $this->assertSame('checkout', $acceptance->purpose);
+        $this->assertNotNull($acceptance->accepted_at);
     }
 
     public function test_checkout_rejects_a_changed_delivery_total_before_creating_a_stripe_session(): void
@@ -726,7 +777,7 @@ class DeliveryWorkflowTest extends TestCase
 
         try {
             $this->actingAs($customer)
-                ->post(route('paiements.checkout', $commande))
+                ->post(route('paiements.checkout', $commande), $this->legalCheckoutFields())
                 ->assertRedirect(route('commandes.show', $commande))
                 ->assertSessionHas('error', 'Le tarif de livraison ou le montant de la commande a changé. Aucun paiement ne sera lancé.');
         } finally {
@@ -746,7 +797,7 @@ class DeliveryWorkflowTest extends TestCase
 
         try {
             $this->actingAs($customer)
-                ->post(route('paiements.checkout', $commande))
+                ->post(route('paiements.checkout', $commande), $this->legalCheckoutFields())
                 ->assertRedirect(route('commandes.show', $commande))
                 ->assertSessionHas('error', 'Le tarif de livraison ou le montant de la commande a changé. Aucun paiement ne sera lancé.');
         } finally {
@@ -880,6 +931,79 @@ class DeliveryWorkflowTest extends TestCase
         $rate->update(['base_fee' => 999]);
         $this->assertSame('3.00', $commande->fresh()->delivery_fee);
         $this->assertSame('3.00', $commande->fresh()->delivery_snapshot_final_fee);
+    }
+
+    public function test_variant_checkout_uses_server_price_and_reserves_and_restores_variant_stock_once(): void
+    {
+        $product = $this->product(['prix' => 24.00]);
+        $variant = $product->variantes()->create([
+            'nom' => 'Grand format',
+            'sku' => 'LGM-LARGE-001',
+            'prix' => 30.00,
+            'stock' => 2,
+            'actif' => true,
+        ]);
+        $cart = [
+            $product->id.':'.$variant->id => [
+                'id' => $product->id,
+                'variante_id' => $variant->id,
+                'prix' => 0.01,
+                'quantite' => 1,
+            ],
+        ];
+        $destination = DeliveryDestination::where('code', 'MQ')->firstOrFail();
+        $destination->update(['active' => true]);
+        $this->rate($destination, 'normal');
+
+        $this->withSession(['panier' => $cart])
+            ->postJson(route('commandes.delivery-rates'), [
+                'destination_code' => 'MQ',
+                'delivery_mode' => 'normal',
+                'ville' => 'Fort-de-France',
+                'code_postal' => '97200',
+            ])
+            ->assertOk()
+            ->assertJsonPath('items_subtotal', 30);
+
+        $checkout = $this->get(route('commandes.create'))
+            ->assertOk()
+            ->assertSee('Grand format')
+            ->assertSee('name="checkout_token"', false);
+        $checkoutToken = session('checkout_attempt_key');
+
+        $payload = [
+            'first_name' => 'Sam',
+            'last_name' => 'Client',
+            'email' => 'sam@example.test',
+            'telephone' => '0696000000',
+            'adresse' => '1 rue du Centre',
+            'code_postal' => '97200',
+            'ville' => 'Fort-de-France',
+            'destination_code' => 'MQ',
+            'delivery_mode' => 'normal',
+            'checkout_token' => $checkoutToken,
+        ];
+        $this->post(route('commandes.store'), $payload)->assertRedirect();
+
+        $commande = Commande::latest('id')->firstOrFail();
+        $line = $commande->lignes()->firstOrFail();
+        $this->assertSame($variant->id, $line->produit_variante_id);
+        $this->assertSame('30.00', $line->prix_unitaire);
+        $this->assertSame('Produit test', $line->nom_produit_snapshot);
+        $this->assertSame('Grand format', $line->nom_variante_snapshot);
+        $this->assertSame('LGM-LARGE-001', $line->sku_variante_snapshot);
+        $this->assertSame(1, $variant->fresh()->stock);
+        $this->assertSame(4, $product->fresh()->stock);
+
+        $this->post(route('commandes.store'), $payload)->assertRedirect();
+        $this->assertSame(1, Commande::count());
+        $this->assertSame(1, $variant->fresh()->stock);
+
+        $commande->update(['payment_expires_at' => now()->subSecond()]);
+        $this->assertTrue(app(\App\Services\StockCommandeService::class)->restituerSiExpiree($commande));
+        $this->assertFalse(app(\App\Services\StockCommandeService::class)->restituerSiExpiree($commande));
+        $this->assertSame(2, $variant->fresh()->stock);
+        $this->assertSame(5, $product->fresh()->stock);
     }
 
     public function test_only_admin_can_confirm_pickup_and_admin_can_split_real_package_quantities(): void
@@ -1021,6 +1145,7 @@ class DeliveryWorkflowTest extends TestCase
     public function test_existing_stripe_transfer_id_is_idempotent_after_delivery_confirmation(): void
     {
         [, , $boutique, , $commande] = $this->orderWithLine();
+        $this->classifyBoutiqueForPayout($boutique);
         $commande->update([
             'livraison_confirmee' => true,
             'livraison_confirmee_par' => 'client',
@@ -1049,6 +1174,7 @@ class DeliveryWorkflowTest extends TestCase
     public function test_shop_transfer_is_blocked_until_delivery_is_confirmed(): void
     {
         [, , $boutique, , $commande] = $this->orderWithLine();
+        $this->classifyBoutiqueForPayout($boutique);
         $commande->update([
             'statut_paiement' => 'paye',
             'stripe_payment_intent_id' => 'pi_paid_order',
@@ -1074,6 +1200,615 @@ class DeliveryWorkflowTest extends TestCase
         }
 
         $this->assertNull($payment->fresh()->stripe_transfer_id);
+    }
+
+    public function test_shop_transfer_blocks_a_boutique_with_an_unknown_type(): void
+    {
+        [, , $boutique, , $commande] = $this->orderWithLine();
+        $payment = $this->prepareTransfer($commande, $boutique);
+        $boutique->update(['type_boutique' => 'unclassified']);
+        $stripeClient = \Mockery::mock(\Stripe\HttpClient\ClientInterface::class);
+        $stripeClient->shouldNotReceive('request');
+        \Stripe\ApiRequestor::setHttpClient($stripeClient);
+
+        try {
+            try {
+                app(TransfertStripeService::class)->transferer($payment, 'pi_paid_order');
+                $this->fail('A transfer must not be sent for an unclassified store.');
+            } catch (\RuntimeException $exception) {
+                $this->assertSame(
+                    'Le type de boutique doit être vérifié avant tout transfert Stripe.',
+                    $exception->getMessage()
+                );
+            }
+        } finally {
+            \Stripe\ApiRequestor::setHttpClient(null);
+        }
+
+        $this->assertNull($payment->fresh()->stripe_transfer_id);
+    }
+
+    public function test_shop_transfer_requires_delivery_proof_for_every_package(): void
+    {
+        [, , $boutique, , $commande] = $this->orderWithLine();
+        $payment = $this->prepareTransfer($commande, $boutique);
+        $this->createDeliveredPackage($commande, $boutique, false);
+
+        $stripeClient = \Mockery::mock(\Stripe\HttpClient\ClientInterface::class);
+        $stripeClient->shouldNotReceive('request');
+        \Stripe\ApiRequestor::setHttpClient($stripeClient);
+
+        try {
+            try {
+                app(TransfertStripeService::class)->transferer(
+                    $payment,
+                    'pi_paid_order'
+                );
+                $this->fail('A transfer must wait for proof for every package.');
+            } catch (\RuntimeException $exception) {
+                $this->assertSame(
+                    'Chaque colis doit avoir un événement livré et un fichier de preuve privé avant le transfert.',
+                    $exception->getMessage()
+                );
+            }
+        } finally {
+            \Stripe\ApiRequestor::setHttpClient(null);
+        }
+
+        $this->assertNull($payment->fresh()->stripe_transfer_id);
+        $this->assertSame('paye', $payment->fresh()->statut_paiement);
+    }
+
+    public function test_shop_transfer_requires_a_private_proof_file_for_each_delivered_package(): void
+    {
+        [, , $boutique, , $commande] = $this->orderWithLine();
+        $payment = $this->prepareTransfer($commande, $boutique);
+        $this->createDeliveredPackage($commande, $boutique, true, false);
+
+        $stripeClient = \Mockery::mock(\Stripe\HttpClient\ClientInterface::class);
+        $stripeClient->shouldNotReceive('request');
+        \Stripe\ApiRequestor::setHttpClient($stripeClient);
+
+        try {
+            try {
+                app(TransfertStripeService::class)->transferer($payment, 'pi_paid_order');
+                $this->fail('A transfer must wait for a private proof file for every package.');
+            } catch (\RuntimeException $exception) {
+                $this->assertSame(
+                    'Chaque colis doit avoir un événement livré et un fichier de preuve privé avant le transfert.',
+                    $exception->getMessage()
+                );
+            }
+        } finally {
+            \Stripe\ApiRequestor::setHttpClient(null);
+        }
+
+        $this->assertNull($payment->fresh()->stripe_transfer_id);
+    }
+
+    public function test_shop_transfer_rejects_a_delivery_proof_record_without_its_private_file(): void
+    {
+        [, , $boutique, , $commande] = $this->orderWithLine();
+        $payment = $this->prepareTransfer($commande, $boutique);
+        $proof = CommandeDocument::query()
+            ->where('commande_id', $commande->id)
+            ->where('document_type', 'delivery_proof')
+            ->firstOrFail();
+        Storage::disk('private')->delete($proof->storage_path);
+
+        $stripeClient = \Mockery::mock(\Stripe\HttpClient\ClientInterface::class);
+        $stripeClient->shouldNotReceive('request');
+        \Stripe\ApiRequestor::setHttpClient($stripeClient);
+
+        try {
+            try {
+                app(TransfertStripeService::class)->transferer($payment, 'pi_paid_order');
+                $this->fail('A missing private delivery proof must block a transfer.');
+            } catch (\RuntimeException $exception) {
+                $this->assertSame(
+                    'Chaque colis doit avoir un événement livré et un fichier de preuve privé avant le transfert.',
+                    $exception->getMessage()
+                );
+            }
+        } finally {
+            \Stripe\ApiRequestor::setHttpClient(null);
+        }
+
+        $this->assertNull($payment->fresh()->stripe_transfer_id);
+    }
+
+    public function test_shop_transfer_waits_for_the_shared_financial_order_lock(): void
+    {
+        [, , $boutique, , $commande] = $this->orderWithLine();
+        $payment = $this->prepareTransfer($commande, $boutique);
+        $lock = Cache::lock('stripe-financial-order-'.$commande->id, 300);
+        $this->assertTrue($lock->get());
+
+        $stripeClient = \Mockery::mock(\Stripe\HttpClient\ClientInterface::class);
+        $stripeClient->shouldNotReceive('request');
+        \Stripe\ApiRequestor::setHttpClient($stripeClient);
+
+        try {
+            try {
+                app(TransfertStripeService::class)->transferer($payment, 'pi_paid_order');
+                $this->fail('A transfer must wait for an in-flight financial order operation.');
+            } catch (\RuntimeException $exception) {
+                $this->assertSame(
+                    'Une opération financière Stripe est déjà en cours pour cette commande.',
+                    $exception->getMessage()
+                );
+            }
+        } finally {
+            \Stripe\ApiRequestor::setHttpClient(null);
+            $lock->release();
+        }
+
+        $this->assertNull($payment->fresh()->stripe_transfer_id);
+    }
+
+    public function test_shop_transfer_waits_for_the_shared_classification_lock(): void
+    {
+        [, , $boutique, , $commande] = $this->orderWithLine();
+        $payment = $this->prepareTransfer($commande, $boutique);
+        $lock = Cache::lock('stripe-payout-classification-boutique-'.$boutique->id, 300);
+        $this->assertTrue($lock->get());
+
+        $stripeClient = \Mockery::mock(\Stripe\HttpClient\ClientInterface::class);
+        $stripeClient->shouldNotReceive('request');
+        \Stripe\ApiRequestor::setHttpClient($stripeClient);
+
+        try {
+            try {
+                app(TransfertStripeService::class)->transferer($payment, 'pi_paid_order');
+                $this->fail('A transfer must wait for an in-flight shop classification change.');
+            } catch (\RuntimeException $exception) {
+                $this->assertSame(
+                    'Une opération de versement est en cours pour cette boutique.',
+                    $exception->getMessage()
+                );
+            }
+        } finally {
+            \Stripe\ApiRequestor::setHttpClient(null);
+            $lock->release();
+        }
+
+        $this->assertNull($payment->fresh()->stripe_transfer_id);
+    }
+
+    public function test_official_shop_transfer_is_blocked_even_when_a_legacy_transfer_id_exists(): void
+    {
+        [, , $boutique, , $commande] = $this->orderWithLine();
+        $payment = $this->prepareTransfer($commande, $boutique);
+        $payment->update([
+            'stripe_transfer_id' => 'tr_legacy_official',
+            'stripe_transfer_status' => 'transfere',
+            'stripe_transfer_amount_cents' => 900,
+            'statut_paiement' => 'transfere',
+        ]);
+        $this->classifyBoutiqueForPayout($boutique, 'official');
+        $stripeClient = \Mockery::mock(\Stripe\HttpClient\ClientInterface::class);
+        $stripeClient->shouldNotReceive('request');
+        \Stripe\ApiRequestor::setHttpClient($stripeClient);
+
+        try {
+            try {
+                app(TransfertStripeService::class)->transferer($payment, 'pi_paid_order');
+                $this->fail('An official shop must never be treated as an idempotent Connect payout.');
+            } catch (\RuntimeException $exception) {
+                $this->assertSame(
+                    'Les recettes de la boutique officielle restent sur la plateforme; aucun transfert Connect n’est autorisé.',
+                    $exception->getMessage()
+                );
+            }
+        } finally {
+            \Stripe\ApiRequestor::setHttpClient(null);
+        }
+
+        $this->assertSame('tr_legacy_official', $payment->fresh()->stripe_transfer_id);
+    }
+
+    public function test_shop_transfer_is_blocked_when_payout_classification_is_missing(): void
+    {
+        [, , $boutique, , $commande] = $this->orderWithLine();
+        $payment = $this->prepareTransfer($commande, $boutique);
+        $boutique->forceFill([
+            'stripe_payout_classification' => 'unverified',
+            'stripe_payout_classification_evidence' => null,
+            'stripe_payout_classified_by' => null,
+            'stripe_payout_classified_at' => null,
+        ])->save();
+        $stripeClient = \Mockery::mock(\Stripe\HttpClient\ClientInterface::class);
+        $stripeClient->shouldNotReceive('request');
+        \Stripe\ApiRequestor::setHttpClient($stripeClient);
+
+        try {
+            try {
+                app(TransfertStripeService::class)->transferer($payment, 'pi_paid_order');
+                $this->fail('An unverified shop must not receive a Connect transfer.');
+            } catch (\RuntimeException $exception) {
+                $this->assertSame(
+                    'La boutique doit être vérifiée et classée comme indépendante par un administrateur avant tout transfert Stripe.',
+                    $exception->getMessage()
+                );
+            }
+        } finally {
+            \Stripe\ApiRequestor::setHttpClient(null);
+        }
+
+        $this->assertNull($payment->fresh()->stripe_transfer_id);
+    }
+
+    public function test_authenticated_customer_cannot_confirm_delivery_or_trigger_transfers(): void
+    {
+        [, $client, , , $commande] = $this->orderWithLine();
+
+        $this->actingAs($client)
+            ->post('/commandes/'.$commande->id.'/confirmer-livraison')
+            ->assertNotFound();
+
+        $this->assertFalse($commande->fresh()->livraison_confirmee);
+        $this->assertDatabaseCount('delivery_events', 0);
+    }
+
+    public function test_guest_tracking_cannot_confirm_delivery(): void
+    {
+        $this->post('/suivi-commande/'.str_repeat('a', 64).'/confirmer-livraison')
+            ->assertNotFound();
+    }
+
+    public function test_admin_cannot_confirm_delivery_without_a_private_proof_for_every_package(): void
+    {
+        [, , , , $commande] = $this->orderWithLine();
+        $admin = User::factory()->create(['role' => 'admin']);
+        $transfertService = \Mockery::mock(TransfertStripeService::class);
+        $transfertService->shouldNotReceive('transferer');
+        $this->instance(TransfertStripeService::class, $transfertService);
+
+        $this->actingAs($admin)
+            ->post(route('admin.commandes.confirmer-livraison', $commande))
+            ->assertRedirect()
+            ->assertSessionHas('error');
+
+        $this->assertFalse($commande->fresh()->livraison_confirmee);
+        $this->assertDatabaseMissing('delivery_events', [
+            'commande_id' => $commande->id,
+            'stage' => 'delivery_confirmed',
+        ]);
+    }
+
+    public function test_admin_confirmation_requires_private_package_proof_and_records_actor_history(): void
+    {
+        Storage::fake('private');
+        [, , $boutique, , $commande] = $this->orderWithLine();
+        $admin = User::factory()->create(['role' => 'admin']);
+        $commande->update(['stripe_payment_intent_id' => 'pi_paid_order']);
+        $this->createDeliveredPackage($commande, $boutique);
+        PaiementBoutique::create([
+            'commande_id' => $commande->id,
+            'boutique_id' => $boutique->id,
+            'montant_brut' => 10,
+            'commission_plateforme' => 1,
+            'montant_net' => 9,
+            'statut_paiement' => 'paye',
+        ]);
+
+        $transfertService = \Mockery::mock(TransfertStripeService::class);
+        $transfertService->shouldReceive('transferer')
+            ->once()
+            ->andReturn('tr_fake_confirmed_delivery');
+        $this->instance(TransfertStripeService::class, $transfertService);
+
+        $this->actingAs($admin)
+            ->post(route('admin.commandes.confirmer-livraison', $commande))
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $this->assertTrue($commande->fresh()->livraison_confirmee);
+        $this->assertSame($admin->id, $commande->fresh()->livraison_confirmee_par_user_id);
+        $this->assertNotNull($commande->fresh()->livraison_confirmee_le);
+        $this->assertDatabaseHas('delivery_events', [
+            'commande_id' => $commande->id,
+            'stage' => 'delivered',
+        ]);
+        $this->assertDatabaseHas('delivery_events', [
+            'commande_id' => $commande->id,
+            'stage' => 'delivery_confirmed',
+            'actor_id' => $admin->id,
+        ]);
+    }
+
+    public function test_non_admin_is_forbidden_from_admin_delivery_confirmation(): void
+    {
+        [, $client, , , $commande] = $this->orderWithLine();
+
+        $this->actingAs($client)
+            ->post(route('admin.commandes.confirmer-livraison', $commande))
+            ->assertForbidden();
+
+        $this->assertFalse($commande->fresh()->livraison_confirmee);
+    }
+
+    public function test_shop_transfer_rejects_an_overallocated_payment_before_stripe_requests(): void
+    {
+        [, , $boutique, , $commande] = $this->orderWithLine();
+        $payment = $this->prepareTransfer($commande, $boutique);
+        $payment->update(['montant_net' => 10.01]);
+
+        $stripeClient = \Mockery::mock(\Stripe\HttpClient\ClientInterface::class);
+        $stripeClient->shouldNotReceive('request');
+        \Stripe\ApiRequestor::setHttpClient($stripeClient);
+
+        try {
+            try {
+                app(TransfertStripeService::class)->transferer(
+                    $payment,
+                    'pi_paid_order'
+                );
+                $this->fail('A transfer must not exceed the recorded net amount.');
+            } catch (\RuntimeException $exception) {
+                $this->assertSame(
+                    'Les allocations de paiement boutique ne sont pas cohérentes.',
+                    $exception->getMessage()
+                );
+            }
+        } finally {
+            \Stripe\ApiRequestor::setHttpClient(null);
+        }
+
+        $this->assertNull($payment->fresh()->stripe_transfer_id);
+        $this->assertSame('paye', $payment->fresh()->statut_paiement);
+    }
+
+    public function test_shop_transfer_is_blocked_when_stripe_reports_a_refund(): void
+    {
+        [, , $boutique, , $commande] = $this->orderWithLine();
+        $payment = $this->prepareTransfer($commande, $boutique);
+        $stripeClient = $this->stripeReadClient([
+            'id' => 'ch_refunded',
+            'object' => 'charge',
+            'amount_refunded' => 100,
+            'disputed' => false,
+        ]);
+        \Stripe\ApiRequestor::setHttpClient($stripeClient);
+
+        try {
+            try {
+                app(TransfertStripeService::class)->transferer(
+                    $payment,
+                    'pi_paid_order'
+                );
+                $this->fail('A refunded payment must not be transferred.');
+            } catch (\RuntimeException $exception) {
+                $this->assertSame(
+                    'Les sommes remboursées par Stripe et le ledger ne concordent pas.',
+                    $exception->getMessage()
+                );
+            }
+        } finally {
+            \Stripe\ApiRequestor::setHttpClient(null);
+        }
+
+        $this->assertNull($payment->fresh()->stripe_transfer_id);
+        $this->assertSame('paye', $payment->fresh()->statut_paiement);
+    }
+
+    public function test_shop_transfer_is_blocked_while_stripe_reports_a_dispute(): void
+    {
+        [, , $boutique, , $commande] = $this->orderWithLine();
+        $payment = $this->prepareTransfer($commande, $boutique);
+        $stripeClient = $this->stripeReadClient([
+            'id' => 'ch_disputed',
+            'object' => 'charge',
+            'amount_refunded' => 0,
+            'disputed' => true,
+        ]);
+        \Stripe\ApiRequestor::setHttpClient($stripeClient);
+
+        try {
+            try {
+                app(TransfertStripeService::class)->transferer(
+                    $payment,
+                    'pi_paid_order'
+                );
+                $this->fail('A disputed payment must not be transferred.');
+            } catch (\RuntimeException $exception) {
+                $this->assertSame(
+                    'Un litige Stripe doit être clôturé et rapproché avant le transfert.',
+                    $exception->getMessage()
+                );
+            }
+        } finally {
+            \Stripe\ApiRequestor::setHttpClient(null);
+        }
+
+        $this->assertNull($payment->fresh()->stripe_transfer_id);
+        $this->assertSame('paye', $payment->fresh()->statut_paiement);
+    }
+
+    public function test_shop_transfer_uses_the_remaining_net_after_a_pending_refund(): void
+    {
+        [, , $boutique, , $commande] = $this->orderWithLine();
+        $payment = $this->prepareTransfer($commande, $boutique);
+        $record = StripeFinancialRecord::create([
+            'stripe_object_id' => 're_partial_before_transfer',
+            'stripe_event_id' => 'evt_partial_before_transfer',
+            'stripe_event_created' => now()->timestamp,
+            'object_type' => 'refund',
+            'commande_id' => $commande->id,
+            'stripe_payment_intent_id' => 'pi_paid_order',
+            'stripe_charge_id' => 'ch_partial_before_transfer',
+            'amount_cents' => 200,
+            'currency' => 'eur',
+            'status' => 'pending',
+        ]);
+        StripeFinancialAllocation::create([
+            'stripe_financial_record_id' => $record->id,
+            'paiement_boutique_id' => $payment->id,
+            'gross_cents' => 200,
+            'commission_cents' => 20,
+            'net_cents' => 180,
+        ]);
+        $stripeClient = \Mockery::mock(\Stripe\HttpClient\ClientInterface::class);
+        $stripeClient->shouldReceive('request')
+            ->times(3)
+            ->withArgs(function (...$arguments): bool {
+                return true;
+            })
+            ->andReturn(
+                $this->stripeResponse([
+                    'id' => 'acct_test_merchant',
+                    'object' => 'account',
+                    'capabilities' => ['transfers' => 'active'],
+                ]),
+                $this->stripeResponse([
+                    'id' => 'pi_paid_order',
+                    'object' => 'payment_intent',
+                    'status' => 'succeeded',
+                    'amount' => 1000,
+                    'currency' => 'eur',
+                    'latest_charge' => [
+                        'id' => 'ch_partial_before_transfer',
+                        'object' => 'charge',
+                        'amount_refunded' => 0,
+                        'disputed' => false,
+                    ],
+                ]),
+                $this->stripeResponse([
+                    'id' => 'tr_partial_before_transfer',
+                    'object' => 'transfer',
+                    'amount' => 720,
+                ])
+            );
+        \Stripe\ApiRequestor::setHttpClient($stripeClient);
+
+        try {
+            $transferId = app(TransfertStripeService::class)->transferer($payment, 'pi_paid_order');
+        } finally {
+            \Stripe\ApiRequestor::setHttpClient(null);
+        }
+
+        $this->assertSame('tr_partial_before_transfer', $transferId);
+        $this->assertSame(720, (int) $payment->fresh()->stripe_transfer_amount_cents);
+    }
+
+    public function test_won_dispute_does_not_permanently_block_a_proven_delivery_transfer(): void
+    {
+        [, , $boutique, , $commande] = $this->orderWithLine();
+        $payment = $this->prepareTransfer($commande, $boutique);
+        StripeFinancialRecord::create([
+            'stripe_object_id' => 'dp_won_before_transfer',
+            'stripe_event_id' => 'evt_won_before_transfer',
+            'stripe_event_created' => now()->timestamp,
+            'object_type' => 'dispute',
+            'commande_id' => $commande->id,
+            'stripe_payment_intent_id' => 'pi_paid_order',
+            'stripe_charge_id' => 'ch_won_before_transfer',
+            'amount_cents' => 1000,
+            'currency' => 'eur',
+            'status' => 'won',
+        ]);
+        $stripeClient = \Mockery::mock(\Stripe\HttpClient\ClientInterface::class);
+        $stripeClient->shouldReceive('request')
+            ->times(3)
+            ->withArgs(fn (...$arguments): bool => true)
+            ->andReturn(
+                $this->stripeResponse([
+                    'id' => 'acct_test_merchant',
+                    'object' => 'account',
+                    'capabilities' => ['transfers' => 'active'],
+                ]),
+                $this->stripeResponse([
+                    'id' => 'pi_paid_order',
+                    'object' => 'payment_intent',
+                    'status' => 'succeeded',
+                    'amount' => 1000,
+                    'currency' => 'eur',
+                    'latest_charge' => [
+                        'id' => 'ch_won_before_transfer',
+                        'object' => 'charge',
+                        'amount_refunded' => 0,
+                        'disputed' => true,
+                    ],
+                ]),
+                $this->stripeResponse([
+                    'id' => 'tr_won_before_transfer',
+                    'object' => 'transfer',
+                    'amount' => 900,
+                ])
+            );
+        \Stripe\ApiRequestor::setHttpClient($stripeClient);
+
+        try {
+            $transferId = app(TransfertStripeService::class)->transferer($payment, 'pi_paid_order');
+        } finally {
+            \Stripe\ApiRequestor::setHttpClient(null);
+        }
+
+        $this->assertSame('tr_won_before_transfer', $transferId);
+    }
+
+    public function test_shop_transfer_uses_the_validated_net_amount_and_is_idempotent(): void
+    {
+        [, , $boutique, , $commande] = $this->orderWithLine();
+        $payment = $this->prepareTransfer($commande, $boutique);
+        $requests = [];
+        $stripeClient = \Mockery::mock(\Stripe\HttpClient\ClientInterface::class);
+        $stripeClient->shouldReceive('request')
+            ->times(3)
+            ->withArgs(function (...$arguments) use (&$requests): bool {
+                $requests[] = $arguments;
+
+                return true;
+            })
+            ->andReturn(
+                $this->stripeResponse([
+                    'id' => 'acct_test_merchant',
+                    'object' => 'account',
+                    'capabilities' => ['transfers' => 'active'],
+                ]),
+                $this->stripeResponse([
+                    'id' => 'pi_paid_order',
+                    'object' => 'payment_intent',
+                    'status' => 'succeeded',
+                    'amount' => 1000,
+                    'currency' => 'eur',
+                    'latest_charge' => [
+                        'id' => 'ch_paid',
+                        'object' => 'charge',
+                        'amount_refunded' => 0,
+                        'disputed' => false,
+                    ],
+                ]),
+                $this->stripeResponse([
+                    'id' => 'tr_paid',
+                    'object' => 'transfer',
+                    'amount' => 900,
+                ])
+            );
+        \Stripe\ApiRequestor::setHttpClient($stripeClient);
+
+        try {
+            $transferId = app(TransfertStripeService::class)->transferer(
+                $payment,
+                'pi_paid_order'
+            );
+            $duplicateTransferId = app(TransfertStripeService::class)->transferer(
+                $payment,
+                'pi_paid_order'
+            );
+        } finally {
+            \Stripe\ApiRequestor::setHttpClient(null);
+        }
+
+        $this->assertSame('tr_paid', $transferId);
+        $this->assertSame('tr_paid', $duplicateTransferId);
+        $this->assertSame(900, $requests[2][3]['amount']);
+        $this->assertContains(
+            'Idempotency-Key: transfert-paiement-boutique-'.$payment->id,
+            $requests[2][2]
+        );
+        $this->assertSame('tr_paid', $payment->fresh()->stripe_transfer_id);
+        $this->assertSame('transfere', $payment->fresh()->statut_paiement);
     }
 
     public function test_legacy_fedex_settings_do_not_call_a_carrier_api(): void
@@ -1295,6 +2030,7 @@ class DeliveryWorkflowTest extends TestCase
             'nom' => 'Boutique colis',
             'slug' => 'boutique-'.Str::uuid(),
             'statut' => 'active',
+            'type_boutique' => 'commercant',
         ]);
         $product = $boutique->produits()->create([
             'nom' => 'Produit colis',
@@ -1320,6 +2056,145 @@ class DeliveryWorkflowTest extends TestCase
         ]);
 
         return [$merchant, $client, $boutique, $product, $commande, $line];
+    }
+
+    /**
+     * @return array{legal_terms_accepted: string, legal_terms_version_id: int}
+     */
+    private function legalCheckoutFields(): array
+    {
+        $version = $this->publishLegalDocument('terms_of_sale');
+
+        return [
+            'legal_terms_accepted' => '1',
+            'legal_terms_version_id' => $version->id,
+        ];
+    }
+
+    private function prepareTransfer(Commande $commande, Boutique $boutique): PaiementBoutique
+    {
+        Storage::fake('private');
+        config([
+            'services.stripe.secret' => 'sk_test_transfer_fake',
+            'services.stripe.currency' => 'eur',
+        ]);
+        $boutique->update(['stripe_account_id' => 'acct_test_merchant']);
+        $this->classifyBoutiqueForPayout($boutique);
+        $commande->update([
+            'livraison_confirmee' => true,
+            'livraison_confirmee_par' => 'admin',
+            'stripe_payment_intent_id' => 'pi_paid_order',
+        ]);
+        $this->createDeliveredPackage($commande, $boutique);
+
+        return PaiementBoutique::create([
+            'commande_id' => $commande->id,
+            'boutique_id' => $boutique->id,
+            'montant_brut' => 10,
+            'commission_plateforme' => 1,
+            'montant_net' => 9,
+            'statut_paiement' => 'paye',
+        ]);
+    }
+
+    private function classifyBoutiqueForPayout(
+        Boutique $boutique,
+        string $classification = 'independent'
+    ): void {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $evidence = 'Vérification administrative de la boutique.';
+        $classifiedAt = now();
+
+        $boutique->forceFill([
+            'stripe_payout_classification' => $classification,
+            'stripe_payout_classification_evidence' => $evidence,
+            'stripe_payout_classified_by' => $admin->id,
+            'stripe_payout_classified_at' => $classifiedAt,
+        ])->save();
+        $boutique->stripePayoutClassificationEvents()->create([
+            'classification' => $classification,
+            'evidence' => $evidence,
+            'actor_id' => $admin->id,
+            'actor_label' => $admin->name,
+            'created_at' => $classifiedAt,
+        ]);
+    }
+
+    private function createDeliveredPackage(
+        Commande $commande,
+        Boutique $boutique,
+        bool $recordProof = true,
+        bool $recordDocumentProof = true
+    ): DeliveryPackage {
+        $package = DeliveryPackage::create([
+            'commande_id' => $commande->id,
+            'boutique_id' => $boutique->id,
+            'status' => 'delivered',
+        ]);
+
+        if ($recordProof) {
+            $actor = User::factory()->create(['role' => 'admin']);
+            DeliveryEvent::create([
+                'commande_id' => $commande->id,
+                'package_id' => $package->id,
+                'stage' => 'delivered',
+                'actor_id' => $actor->id,
+                'actor_label' => 'Marketplace',
+                'details' => 'Preuve de livraison test.',
+                'occurred_at' => now(),
+            ]);
+
+            if ($recordDocumentProof) {
+                $path = 'delivery-proofs/'.$package->id.'/preuve.pdf';
+                Storage::disk('private')->put($path, "%PDF-1.4\n%%EOF");
+                CommandeDocument::create([
+                    'commande_id' => $commande->id,
+                    'package_id' => $package->id,
+                    'boutique_id' => $boutique->id,
+                    'uploaded_by' => $actor->id,
+                    'document_type' => 'delivery_proof',
+                    'source' => 'manual',
+                    'storage_path' => $path,
+                    'original_file_name' => 'preuve.pdf',
+                    'mime_type' => 'application/pdf',
+                ]);
+            }
+        }
+
+        return $package;
+    }
+
+    private function stripeReadClient(array $charge): \Mockery\MockInterface
+    {
+        $stripeClient = \Mockery::mock(\Stripe\HttpClient\ClientInterface::class);
+        $stripeClient->shouldReceive('request')
+            ->twice()
+            ->andReturn(
+                $this->stripeResponse([
+                    'id' => 'acct_test_merchant',
+                    'object' => 'account',
+                    'capabilities' => ['transfers' => 'active'],
+                ]),
+                $this->stripeResponse([
+                    'id' => 'pi_paid_order',
+                    'object' => 'payment_intent',
+                    'status' => 'succeeded',
+                    'amount' => 1000,
+                    'currency' => 'eur',
+                    'latest_charge' => $charge,
+                ])
+            );
+
+        return $stripeClient;
+    }
+
+    private function stripeResponse(array $data): array
+    {
+        return [
+            json_encode($data, JSON_THROW_ON_ERROR),
+            200,
+            ['content-type' => 'application/json'],
+        ];
     }
 
     /**

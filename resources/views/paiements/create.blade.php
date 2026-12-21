@@ -33,6 +33,13 @@
                             {{ session('error') }}
                         </div>
                     @endif
+                    @if($errors->any())
+                        <div class="p-4 rounded-xl mb-5" style="background:#481f1f;color:#ffaaaa;">
+                            @foreach($errors->all() as $error)
+                                <p>{{ $error }}</p>
+                            @endforeach
+                        </div>
+                    @endif
 
                     <h1 class="text-2xl font-bold mb-6" style="color: #ffffff;">
                         Récapitulatif de la commande
@@ -163,8 +170,29 @@
                             <form action="{{ route('paiements.checkout', $commande) }}"
                                   method="POST">
                                 @csrf
+                                @if($termsVersion)
+                                    <input type="hidden" name="legal_terms_version_id" value="{{ $termsVersion->id }}">
+                                    <label class="mb-5 flex items-start gap-3 text-sm" style="color:#ddd;">
+                                        <input type="checkbox" name="legal_terms_accepted" value="1" required @checked(old('legal_terms_accepted'))>
+                                        <span>
+                                            J’accepte les
+                                            <a href="{{ route('legal.versions.show', [
+                                                'slug' => $termsVersion->document->slug,
+                                                'version' => $termsVersion->version_number,
+                                            ]) }}">
+                                                conditions de vente publiées (v{{ $termsVersion->version_number }})
+                                            </a>
+                                            pour cette commande.
+                                        </span>
+                                    </label>
+                                @else
+                                    <p class="mb-5 rounded-xl p-4" style="background:#42351d;color:#f3d58b;">
+                                        Aucun document applicable n’est publié. Le paiement est suspendu; aucun document manquant n’est déclaré accepté.
+                                    </p>
+                                @endif
 
                                 <button type="submit"
+                                        @disabled(! $termsVersion)
                                         class="w-full font-bold py-4 px-4 rounded-xl transition"
                                         style="background: #bd984e; color: #111111;">
                                     Confirmer et payer →

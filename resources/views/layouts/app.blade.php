@@ -6,7 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="csrf-token" content="{{ csrf_token() }}">
 
-    <title>LeGrandMarché</title>
+    <title>{{ config('app.name') }}</title>
 
     <!-- Styles Laravel -->
     @vite(['resources/css/app.css', 'resources/js/app.js'])
@@ -509,25 +509,42 @@
             <div class="max-w-7xl mx-auto px-6 py-10 text-center">
 
                 <h2 class="text-xl font-bold mb-3">
-                    LeGrandMarché
+                    {{ config('app.name') }}
                 </h2>
 
                 <p class="text-sm">
-                    Votre marketplace, vos commerces, vos envies.
+                    @if($siteConfiguration?->description)
+                        {{ $siteConfiguration->description }}
+                    @else
+                        Votre marketplace, vos commerces, vos envies.
+                    @endif
                 </p>
 
                 <a href="{{ route('contact.show') }}" class="inline-block mt-4 text-sm font-semibold">
                     Contact
                 </a>
+                <nav class="mt-4 flex flex-wrap justify-center gap-4 text-sm">
+                    <a href="{{ route('legal.index') }}">Informations juridiques</a>
+                    @foreach($publishedLegalDocuments as $legalDocument)
+                        <a href="{{ route('legal.show', $legalDocument->slug) }}">{{ $legalDocument->title }}</a>
+                    @endforeach
+                    <a href="{{ route('legal.data-requests.create') }}">Demandes relatives aux données</a>
+                    <a href="{{ route('preferences.cookies') }}">Préférences cookies</a>
+                    @auth
+                        <a href="{{ route('preferences.consents') }}">Historique des consentements</a>
+                    @endauth
+                </nav>
 
                 <p class="copyright">
-                    © {{ date('Y') }} LeGrandMarché. Tous droits réservés.
+                    © {{ date('Y') }} {{ config('app.name') }}. Tous droits réservés.
                 </p>
 
             </div>
         </footer>
 
     </div>
+
+    @include('components.cookie-consent-banner')
 
 </body>
 </html>

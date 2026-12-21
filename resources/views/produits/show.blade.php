@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
-    <title>{{ $produit->nom }} - LeGrandMarché</title>
+    <title>{{ $produit->nom }} - {{ config('app.name') }}</title>
 
     <style>
         * {
@@ -615,12 +615,18 @@
 
 <body>
 
-@php($nombreArticlesPanier = collect(session('panier', []))->sum('quantite'))
+@php
+    $nombreArticlesPanier = collect(session('panier', []))->sum('quantite');
+@endphp
 
 <header>
 
     <a href="{{ route('accueil') }}" class="logo">
-        LeGrandMarché
+        @if($siteLogoUrl)
+            <img src="{{ $siteLogoUrl }}" alt="{{ config('app.name') }}" class="inline-block max-h-12 max-w-48 object-contain">
+        @else
+            {{ config('app.name') }}
+        @endif
     </a>
 
     <nav>
@@ -676,10 +682,10 @@
 
         <div class="image-conteneur">
 
-            @if($produit->image)
+            @if($produit->image_url)
 
                 <img
-                    src="{{ asset('storage/' . $produit->image) }}"
+                    src="{{ $produit->image_url }}"
                     alt="{{ $produit->nom }}"
                     class="image-principale"
                 >
@@ -705,8 +711,17 @@
 
             <h1>{{ $produit->nom }}</h1>
 
-            <div class="prix">
-                {{ number_format((float) $produit->prix, 2, ',', ' ') }} €
+            @php
+                $variantesActives = $produit->variantesActives;
+                $aDesVariantes = $variantesActives->isNotEmpty();
+                $hasAvailableVariant = $variantesActives->contains(
+                    fn ($variante) => $variante->stock > 0
+                );
+                $stockDisponible = $produit->availableStock();
+            @endphp
+
+            <div id="product-price" class="prix">
+                {{ number_format($produit->startingPrice(), 2, ',', ' ') }} €
             </div>
 
             <p class="description">
@@ -715,7 +730,7 @@
 
             <div class="detail">
                 📦 <strong>Stock disponible :</strong>
-                {{ $produit->stock }}
+                <span id="product-stock">{{ $stockDisponible }}</span>
             </div>
 
             <div class="detail">
@@ -723,29 +738,138 @@
                 {{ $produit->boutique->nom ?? 'Boutique partenaire' }}
             </div>
 
-            <form action="{{ route('panier.ajouter', $produit->id) }}" method="POST">
+            @if($aDesVariantes)
+                <div class="detail" style="margin-top:20px;">
+                    <label for="variant-choice"><strong>Choisis une option *</strong></label>
+                    <select id="variant-choice" required
+                            style="display:block;width:100%;margin-top:8px;padding:12px;background:#151515;color:#fff;border:1px solid #444;">
+                        <option value="">Choisir une option</option>
+                        @foreach($variantesActives as $variante)
+                            <option value="{{ $variante->id }}"
+                                    data-stock="{{ $variante->stock }}"
+                                    data-price="{{ number_format($variante->effectivePriceCents((float) $produit->prix_actuel) / 100, 2, '.', '') }}"
+                                    @disabled($variante->stock < 1)>
+                                {{ $variante->nom }}
+                                @if(is_array($variante->options) && $variante->options !== [])
+                                    ({{ collect($variante->options)->map(fn ($value, $key) => ucfirst((string) $key).': '.(string) $value)->implode(', ') }})
+                                @endif
+                                — {{ number_format($variante->effectivePriceCents((float) $produit->prix_actuel) / 100, 2, ',', ' ') }} €
+                                @if($variante->prix_promotionnel !== null)
+                                    <small>(promotion)</small>
+                                @endif
+                                @if($variante->stock < 1) — Rupture de stock @else — {{ $variante->stock }} disponible(s) @endif
+                            </option>
+                        @endforeach
+                    </select>
+                </div>
+            @endif
+
+            @if($produit->personnalisation_active)
+                <div class="detail" style="margin-top:20px;">
+                    <label for="personnalisation-produit"><strong>Personnalisation / gravure / instructions *</strong></label>
+                    <textarea id="personnalisation-produit" maxlength="2000" required
+                              form="add-to-cart-form"
+                              name="personnalisation"
+                              style="display:block;width:100%;margin-top:8px;padding:12px;background:#151515;color:#fff;border:1px solid #444;"></textarea>
+                </div>
+            @endif
+
+            <form id="add-to-cart-form" action="{{ route('panier.ajouter', $produit->id) }}" method="POST">
                 @csrf
+                @if($aDesVariantes)
+                    <input type="hidden" name="variante_id" value="">
+                @endif
                 <label for="quantite-panier" class="detail">Quantité à ajouter</label>
                 <input id="quantite-panier" name="quantite" type="number" value="1" min="1"
-                       max="{{ max(1, min(99, $produit->stock)) }}" required
-                       @if($produit->stock < 1) disabled @endif
+                       max="{{ max(1, min(99, $stockDisponible)) }}" required
+                       @if($stockDisponible < 1 || ($aDesVariantes && ! $hasAvailableVariant)) disabled @endif
                        style="display:block;width:100%;padding:12px;background:#151515;color:#fff;border:1px solid #444;">
-                <button type="submit" class="ajouter" @if($produit->stock < 1) disabled @endif>
-                    @if($produit->stock > 0) 🛒 Ajouter au panier @else Rupture de stock @endif
+                <button type="submit" class="ajouter" @if($stockDisponible < 1) disabled @endif>
+                    @if($stockDisponible > 0) 🛒 Ajouter au panier @else Rupture de stock @endif
                 </button>
             </form>
 
-            <form action="{{ route('panier.acheter-direct', $produit->id) }}" method="POST">
+            <form id="buy-now-form" action="{{ route('panier.acheter-direct', $produit->id) }}" method="POST">
                 @csrf
+                @if($produit->personnalisation_active)
+                    <input type="hidden" name="personnalisation" value="">
+                @endif
+                @if($aDesVariantes)
+                    <input type="hidden" name="variante_id" value="">
+                @endif
                 <label for="quantite-directe" class="detail">Quantité pour l'achat direct</label>
                 <input id="quantite-directe" name="quantite" type="number" value="1" min="1"
-                       max="{{ max(1, min(99, $produit->stock)) }}" required
-                       @if($produit->stock < 1) disabled @endif
+                       max="{{ max(1, min(99, $stockDisponible)) }}" required
+                       @if($stockDisponible < 1 || ($aDesVariantes && ! $hasAvailableVariant)) disabled @endif
                        style="display:block;width:100%;padding:12px;background:#151515;color:#fff;border:1px solid #444;">
-                <button type="submit" class="acheter-maintenant" @if($produit->stock < 1) disabled @endif>
-                    @if($produit->stock > 0) Payer maintenant @else Rupture de stock @endif
+                <button type="submit" class="acheter-maintenant" @if($stockDisponible < 1) disabled @endif>
+                    @if($stockDisponible > 0) Payer maintenant @else Rupture de stock @endif
                 </button>
             </form>
+
+            @if($aDesVariantes)
+                <script>
+                    (() => {
+                        const selector = document.getElementById('variant-choice');
+                        const price = document.getElementById('product-price');
+                        const stockLabel = document.getElementById('product-stock');
+                        const forms = [
+                            document.getElementById('add-to-cart-form'),
+                            document.getElementById('buy-now-form')
+                        ];
+                        const quantities = [
+                            document.getElementById('quantite-panier'),
+                            document.getElementById('quantite-directe')
+                        ];
+
+                        const refreshVariant = () => {
+                            const option = selector.options[selector.selectedIndex];
+                            const selected = Boolean(option && option.value);
+                            const stock = selected ? Number(option.dataset.stock) : 0;
+                            const canBuy = selected && stock > 0;
+
+                            forms.forEach((form) => {
+                                form.elements.variante_id.value = selected ? option.value : '';
+                                form.querySelector('button[type="submit"]').disabled = !canBuy;
+                            });
+                            quantities.forEach((input) => {
+                                input.max = String(Math.max(1, Math.min(99, stock)));
+                                input.disabled = !canBuy;
+                                if (canBuy && Number(input.value) > stock) {
+                                    input.value = String(stock);
+                                }
+                            });
+                            if (selected) {
+                                price.textContent = `${Number(option.dataset.price).toFixed(2).replace('.', ',')} €`;
+                                stockLabel.textContent = String(stock);
+                            }
+                        };
+
+                        selector.addEventListener('change', refreshVariant);
+                        refreshVariant();
+                    })();
+                </script>
+            @endif
+
+            @if($produit->personnalisation_active)
+                <script>
+                    (() => {
+                        const source = document.getElementById('personnalisation-produit');
+                        const buyNow = document.getElementById('buy-now-form');
+
+                        if (!source || !buyNow) {
+                            return;
+                        }
+
+                        const sync = () => {
+                            buyNow.elements.personnalisation.value = source.value;
+                        };
+
+                        source.addEventListener('input', sync);
+                        sync();
+                    })();
+                </script>
+            @endif
 
             @auth
                 <form action="{{ $estFavori
@@ -960,10 +1084,10 @@
                         class="carte"
                     >
 
-                        @if($article->image)
+                        @if($article->image_url)
 
                             <img
-                                src="{{ asset('storage/' . $article->image) }}"
+                                src="{{ $article->image_url }}"
                                 alt="{{ $article->nom }}"
                             >
 
@@ -998,7 +1122,7 @@
 </div>
 
 <footer>
-    © {{ date('Y') }} LeGrandMarché — Tous droits réservés.
+    © {{ date('Y') }} {{ config('app.name') }} — Tous droits réservés.
 </footer>
 
 </body>

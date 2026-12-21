@@ -4,7 +4,7 @@
     <x-slot name="header">
         <div>
             <p style="font-size:11px;letter-spacing:2px;color:#9b713f;font-weight:bold;">
-                LeGrandMarché
+                {{ config('app.name') }}
             </p>
             <h2 style="font-size:22px;font-weight:bold;color:#29251f;">
                 ✏️ Modifier un produit
@@ -202,7 +202,8 @@
                                name="prix"
                                value="{{ old('prix', $produit->prix) }}"
                                step="0.01"
-                               min="0"
+                               min="0.01"
+                               max="999999.99"
                                required>
 
                         @error('prix')
@@ -224,6 +225,8 @@
                             <p class="erreur">{{ $message }}</p>
                         @enderror
                     </div>
+
+                    @include('commercant.produits._variantes-fields', ['produit' => $produit])
 
                     @include('commercant.produits._delivery-fields')
 

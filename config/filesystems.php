@@ -3,6 +3,7 @@
 use Aws\CommandInterface;
 
 $publicDiskDriver = env('PUBLIC_DISK_DRIVER', 'local');
+$privateDiskDriver = env('PRIVATE_DISK_DRIVER', 'local');
 
 $s3Disk = [
     'driver' => 's3',
@@ -61,7 +62,10 @@ return [
             'report' => false,
         ],
 
-        'private' => [
+        'private' => $privateDiskDriver === 's3' ? array_merge($s3Disk, [
+            'url' => null,
+            'visibility' => 'private',
+        ]) : [
             'driver' => 'local',
             'root' => storage_path('app/private/billing'),
             'throw' => true,
