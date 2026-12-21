@@ -905,17 +905,30 @@
             max-width: 1450px;
             margin: auto;
             padding: 17px 4% 0;
-            grid-template-columns: minmax(170px, 1fr) minmax(220px, 400px) auto;
+            grid-template-columns: minmax(0, 1fr) minmax(220px, 400px) auto;
             align-items: center;
             gap: 20px;
         }
 
         .home-brand {
+            display: inline-flex;
+            min-width: 0;
+            max-width: 100%;
+            align-items: center;
             color: #bd984e;
             font-family: 'Playfair Display', serif;
             font-size: 25px;
             letter-spacing: 1px;
             white-space: nowrap;
+        }
+
+        .home-brand-logo {
+            display: block;
+            width: auto;
+            height: auto;
+            max-width: min(100%, 220px);
+            max-height: 56px;
+            object-fit: contain;
         }
 
         .home-search {
@@ -1002,12 +1015,11 @@
             margin: auto;
             padding: 16px 4%;
             align-items: center;
-            gap: 25px;
-            overflow-x: auto;
-            scrollbar-width: none;
+            flex-wrap: wrap;
+            justify-content: center;
+            gap: 12px 25px;
+            overflow: visible;
         }
-
-        .home-nav::-webkit-scrollbar { display: none; }
 
         .home-nav a {
             flex: 0 0 auto;
@@ -1267,6 +1279,10 @@
             }
 
             .home-brand { font-size: 21px; }
+            .home-brand-logo {
+                max-width: min(100%, 160px);
+                max-height: 44px;
+            }
 
             .home-header-actions { gap: 7px; }
 
@@ -1298,7 +1314,7 @@
 
             .home-nav {
                 padding: 13px 18px;
-                gap: 20px;
+                gap: 10px 20px;
             }
 
             .promo-hero { min-height: 520px; }
@@ -1349,6 +1365,10 @@
         @media (max-width: 390px) {
             .home-header-inner { padding-right: 14px; padding-left: 14px; }
             .home-brand { font-size: 19px; }
+            .home-brand-logo {
+                max-width: min(100%, 145px);
+                max-height: 40px;
+            }
             .home-action { min-width: 32px; }
             .home-action-count { left: 19px; }
             .promo-hero { min-height: 490px; }
@@ -1392,7 +1412,7 @@
         <div class="home-header-inner">
             <a href="{{ route('accueil') }}" class="home-brand">
                 @if($siteLogoUrl)
-                    <img src="{{ $siteLogoUrl }}" alt="{{ config('app.name') }}" class="inline-block max-h-12 max-w-48 object-contain">
+                    <img src="{{ $siteLogoUrl }}" alt="{{ config('app.name') }}" class="home-brand-logo">
                 @else
                     {{ config('app.name') }}
                 @endif

@@ -88,6 +88,14 @@ class SiteConfigurationControllerTest extends TestCase
             ->assertSee('&lt;script&gt;alert(1)&lt;/script&gt;', false)
             ->assertDontSee('<script>alert(1)</script>', false)
             ->assertSee('Description configurable visible.')
+            ->assertSee('class="home-brand-logo"', false)
+            ->assertSee('max-width: min(100%, 220px);', false)
+            ->assertSee('max-height: 56px;', false)
+            ->assertSee('max-height: 44px;', false)
+            ->assertSee('max-height: 40px;', false)
+            ->assertSee('object-fit: contain;', false)
+            ->assertSee('flex-wrap: wrap;', false)
+            ->assertSee('overflow: visible;', false)
             ->assertSee(Storage::disk('public')->url('site/branding/logo.png'), false);
     }
 
