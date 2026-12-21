@@ -905,7 +905,7 @@
             max-width: 1450px;
             margin: auto;
             padding: 17px 4% 0;
-            grid-template-columns: minmax(0, 1fr) minmax(220px, 400px) auto;
+            grid-template-columns: minmax(0, 220px) minmax(220px, 400px) auto;
             align-items: center;
             gap: 20px;
         }
@@ -914,21 +914,25 @@
             display: inline-flex;
             min-width: 0;
             max-width: 100%;
+            width: 220px;
+            height: 56px;
             align-items: center;
             color: #bd984e;
             font-family: 'Playfair Display', serif;
             font-size: 25px;
             letter-spacing: 1px;
             white-space: nowrap;
+            overflow: hidden;
         }
 
         .home-brand-logo {
             display: block;
-            width: auto;
-            height: auto;
-            max-width: min(100%, 220px);
-            max-height: 56px;
-            object-fit: contain;
+            width: 220px !important;
+            height: 56px !important;
+            max-width: 220px !important;
+            max-height: 56px !important;
+            object-fit: contain !important;
+            object-position: left center;
         }
 
         .home-search {
@@ -1280,8 +1284,10 @@
 
             .home-brand { font-size: 21px; }
             .home-brand-logo {
-                max-width: min(100%, 160px);
-                max-height: 44px;
+                width: 160px !important;
+                height: 44px !important;
+                max-width: 160px !important;
+                max-height: 44px !important;
             }
 
             .home-header-actions { gap: 7px; }
@@ -1366,8 +1372,10 @@
             .home-header-inner { padding-right: 14px; padding-left: 14px; }
             .home-brand { font-size: 19px; }
             .home-brand-logo {
-                max-width: min(100%, 145px);
-                max-height: 40px;
+                width: 145px !important;
+                height: 40px !important;
+                max-width: 145px !important;
+                max-height: 40px !important;
             }
             .home-action { min-width: 32px; }
             .home-action-count { left: 19px; }
