@@ -11,6 +11,7 @@ use App\Notifications\NouvelleCommandeCommercant;
 use App\Services\CjSupplierOrderApprovalService;
 use App\Services\FactureService;
 use App\Services\StripeFinancialEventService;
+use App\Services\StockCommandeService;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -28,7 +29,8 @@ class StripeWebhookController extends Controller
         Request $request,
         FactureService $factureService,
         StripeFinancialEventService $financialEventService,
-        CjSupplierOrderApprovalService $cjOrderApprovalService
+        CjSupplierOrderApprovalService $cjOrderApprovalService,
+        StockCommandeService $stockCommandeService
     ): Response
     {
         $payload = $request->getContent();
@@ -444,6 +446,11 @@ class StripeWebhookController extends Controller
                     ]);
                 }
             });
+
+            if ($statutRemboursement === 'succeeded') {
+                $commande = Commande::findOrFail($commandeId);
+                $stockCommandeService->restituerCommande($commande, 'refunded');
+            }
 
             Log::warning('Traitement du remboursement Stripe.', [
                 'commande_id' => $commandeId,

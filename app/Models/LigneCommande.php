@@ -22,10 +22,14 @@ class LigneCommande extends Model
         'nom_produit_snapshot',
         'nom_variante_snapshot',
         'sku_variante_snapshot',
+        'options_snapshot',
+        'personnalisation_snapshot',
     ];
 
     protected $casts = [
         'prix_unitaire' => 'decimal:2',
+        'options_snapshot' => 'array',
+        'stock_restored_quantity' => 'integer',
     ];
 
     public function commande(): BelongsTo
@@ -49,9 +53,23 @@ class LigneCommande extends Model
             ?: $this->produit?->nom
             ?: 'Produit indisponible';
 
-        return $this->nom_variante_snapshot
+        $designation = $this->nom_variante_snapshot
             ? $productName.' — '.$this->nom_variante_snapshot
             : $productName;
+        $options = collect($this->options_snapshot ?? [])
+            ->filter(fn ($value): bool => is_scalar($value) && trim((string) $value) !== '')
+            ->map(fn ($value, $key): string => ucfirst((string) $key).': '.(string) $value)
+            ->implode(', ');
+
+        if ($options !== '') {
+            $designation .= ' ['.$options.']';
+        }
+
+        if (filled($this->personnalisation_snapshot)) {
+            $designation .= ' — Personnalisation : '.$this->personnalisation_snapshot;
+        }
+
+        return $designation;
     }
 
     public function boutique(): BelongsTo
@@ -67,5 +85,10 @@ class LigneCommande extends Model
     public function cjSupplierOrderApproval(): HasOne
     {
         return $this->hasOne(CjSupplierOrderApproval::class);
+    }
+
+    public function refundStockAllocations(): HasMany
+    {
+        return $this->hasMany(StripeRefundStockAllocation::class, 'ligne_commande_id');
     }
 }

@@ -460,7 +460,7 @@
 
     <!-- BANDEAU NOIR -->
     <div class="ma-topbar">
-        Bienvenue chez LeGrandMarché — Découvrez nos boutiques
+        Bienvenue chez {{ config('app.name') }} — Découvrez nos boutiques
     </div>
 
     <!-- NAVIGATION PRINCIPALE -->
@@ -470,9 +470,11 @@
 
             <!-- LOGO -->
             <a href="{{ route('accueil') }}" class="ma-logo">
-                <span class="ma-logo-main">
-                    LeGrandMarché
-                </span>
+                @if($siteLogoUrl)
+                    <img src="{{ $siteLogoUrl }}" alt="{{ config('app.name') }}" class="ma-logo-main max-h-12 max-w-48 object-contain">
+                @else
+                    <span class="ma-logo-main">{{ config('app.name') }}</span>
+                @endif
 
                 <span class="ma-logo-sub">
                     L'élégance du shopping
@@ -552,6 +554,15 @@
 
                     @if(auth()->user()->role === 'admin')
 
+                        <a href="{{ route('admin.site-configuration.index') }}" class="ma-nav-link">
+                            Configuration générale
+                        </a>
+                        <a href="{{ route('admin.users.index') }}" class="ma-nav-link">
+                            Gestion des utilisateurs
+                        </a>
+                        <a href="{{ route('admin.notifications.email-templates.index') }}" class="ma-nav-link">
+                            Modèles de courriels
+                        </a>
                         <a href="{{ route('admin.demandes') }}" class="ma-nav-link">
                             Administration
                         </a>
@@ -697,6 +708,15 @@
 
             @if(auth()->user()->role === 'admin')
 
+                <a @click="open = false" href="{{ route('admin.site-configuration.index') }}">
+                    Configuration générale
+                </a>
+                <a @click="open = false" href="{{ route('admin.users.index') }}">
+                    Gestion des utilisateurs
+                </a>
+                <a @click="open = false" href="{{ route('admin.notifications.email-templates.index') }}">
+                    Modèles de courriels
+                </a>
                 <a @click="open = false" href="{{ route('admin.demandes') }}">
                     Administration
                 </a>

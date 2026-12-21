@@ -66,6 +66,11 @@
                                     @if($article['variante_sku'])
                                         <p class="mt-1 text-sm" style="color:#aaa;">SKU : {{ $article['variante_sku'] }}</p>
                                     @endif
+                                    @if(!empty($article['personnalisation'] ?? null))
+                                        <p class="mt-1 text-sm" style="color:#aaa;">
+                                            Personnalisation : {{ $article['personnalisation'] }}
+                                        </p>
+                                    @endif
 
                                     <p class="mt-2" style="color: #bbbbbb;">
                                         Prix unitaire :

@@ -171,6 +171,77 @@ class PanierControllerTest extends TestCase
             ->assertJsonValidationErrors('panier');
     }
 
+    public function test_variant_promotion_and_personalization_are_server_price_and_cart_snapshots(): void
+    {
+        $produit = $this->createProduct();
+        $variant = $produit->variantes()->create([
+            'nom' => 'M — Noir',
+            'sku' => 'M-BLACK',
+            'prix' => 30,
+            'prix_promotionnel' => 25,
+            'options' => ['taille' => 'M', 'couleur' => 'Noir'],
+            'stock' => 2,
+            'actif' => true,
+        ]);
+        $produit->update(['personnalisation_active' => true]);
+
+        $this->post(route('panier.ajouter', $produit), [
+            'quantite' => 1,
+            'variante_id' => $variant->id,
+            'personnalisation' => 'Graver A.M.',
+            'prix' => 0.01,
+        ])->assertRedirect();
+
+        $sessionPanier = session('panier');
+        $key = collect(array_keys($sessionPanier))->first(fn (string $cartKey): bool => str_starts_with($cartKey, $produit->id.':'.$variant->id));
+        $this->assertIsString($key);
+        $this->assertSame(25.0, (float) session("panier.$key.prix"));
+        $this->assertSame('Graver A.M.', session("panier.$key.personnalisation"));
+
+        $this->get(route('panier.index'))
+            ->assertOk()
+            ->assertSee('25,00');
+    }
+
+    public function test_variant_without_its_own_price_uses_product_promotion_on_product_page_and_in_cart(): void
+    {
+        $product = $this->createProduct([
+            'prix' => 30,
+            'prix_promotionnel' => 20,
+        ]);
+        $variant = $product->variantes()->create([
+            'nom' => 'Taille M',
+            'sku' => 'SIZE-M',
+            'options' => ['Taille' => 'M', 'Couleur' => 'Noir'],
+            'stock' => 2,
+            'actif' => true,
+        ]);
+
+        $this->get(route('produits.show', $product))
+            ->assertOk()
+            ->assertSee('Taille: M, Couleur: Noir')
+            ->assertSee('20,00 €');
+
+        $this->post(route('panier.ajouter', $product), [
+            'quantite' => 1,
+            'variante_id' => $variant->id,
+        ])->assertRedirect();
+
+        $this->assertSame(20.0, (float) session("panier.{$product->id}:{$variant->id}.prix"));
+    }
+
+    public function test_personalization_is_required_when_enabled(): void
+    {
+        $produit = $this->createProduct(['personnalisation_active' => true]);
+
+        $this->post(route('panier.ajouter', $produit), [
+            'quantite' => 1,
+        ])->assertRedirect()
+            ->assertSessionHas('erreur', 'Une personnalisation est requise pour ce produit.');
+
+        $this->assertArrayNotHasKey((string) $produit->id, session('panier', []));
+    }
+
     private function createProduct(array $attributes = []): Produit
     {
         $boutique = Boutique::create([

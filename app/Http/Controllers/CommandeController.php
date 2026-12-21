@@ -14,6 +14,7 @@ use App\Models\ProduitVariante;
 use App\Models\User;
 use App\Services\CommissionService;
 use App\Services\DeliveryQuoteService;
+use App\Services\StockCommandeService;
 use App\Support\PanierArticleKey;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -288,7 +289,8 @@ class CommandeController extends Controller
     public function store(
         Request $request,
         CommissionService $commissionService,
-        DeliveryQuoteService $deliveryQuoteService
+        DeliveryQuoteService $deliveryQuoteService,
+        StockCommandeService $stockCommandeService
     ) {
         $isAuthenticated = $request->user() !== null;
         $createAccount = ! $isAuthenticated && $request->boolean('create_account');
@@ -424,6 +426,7 @@ class CommandeController extends Controller
                 $panier,
                 $commissionService,
                 $deliveryQuoteService,
+                $stockCommandeService,
                 $devisEnSession,
                 $createAccount,
                 $trackingToken,
@@ -568,34 +571,11 @@ class CommandeController extends Controller
             $lignes = [];
             foreach ($produits as $article) {
                 $produit = $article['produit'];
-
-                if ($article['variante']) {
-                    $stockVarianteModifie = ProduitVariante::query()
-                        ->whereKey($article['variante']->id)
-                        ->where('produit_id', $produit->id)
-                        ->where('actif', true)
-                        ->where('stock', '>=', $article['quantite'])
-                        ->decrement('stock', $article['quantite']);
-
-                    if ($stockVarianteModifie === 0) {
-                        throw ValidationException::withMessages([
-                            'panier' => 'Le stock de la variante '.$article['variante']->nom.' est insuffisant.',
-                        ]);
-                    }
-                }
-
-                $stockModifie = Produit::query()
-                    ->whereKey($produit->id)
-                    ->where('actif', true)
-                    ->where('stock', '>=', $article['quantite'])
-                    ->decrement('stock', $article['quantite']);
-
-                if ($stockModifie === 0) {
-                    throw ValidationException::withMessages([
-                        'panier' => 'Le stock est insuffisant pour le produit : '
-                            .$produit->nom,
-                    ]);
-                }
+                $stockCommandeService->reserverStock(
+                    $produit,
+                    $article['variante'],
+                    (int) $article['quantite']
+                );
 
                 $lignes[] = LigneCommande::create([
                     'commande_id' => $commande->id,
@@ -607,6 +587,8 @@ class CommandeController extends Controller
                     'nom_produit_snapshot' => $produit->nom,
                     'nom_variante_snapshot' => $article['variante']?->nom,
                     'sku_variante_snapshot' => $article['variante']?->sku,
+                    'options_snapshot' => $article['options'] ?? null,
+                    'personnalisation_snapshot' => $article['personnalisation'] ?? null,
                 ]);
             }
 
@@ -906,7 +888,16 @@ class CommandeController extends Controller
                 ]);
             }
 
-            $price = $variant?->prix ?? $product->prix;
+            $personalisation = trim((string) ($item['personnalisation'] ?? ''));
+            if ($product->personnalisation_active && $personalisation === '') {
+                throw ValidationException::withMessages([
+                    'panier' => 'Une personnalisation est requise pour ce produit.',
+                ]);
+            }
+
+            $price = $variant
+                ? $variant->effectivePriceCents((float) $product->prix_actuel) / 100
+                : (float) $product->prix_actuel;
             $priceInCents = (int) round((float) $price * 100);
             $stock = (int) ($variant?->stock ?? $product->availableStock());
 
@@ -927,6 +918,8 @@ class CommandeController extends Controller
             $resolved[] = [
                 'produit' => $product,
                 'variante' => $variant,
+                'options' => is_array($variant?->options) ? $variant->options : [],
+                'personnalisation' => $personalisation !== '' ? $personalisation : null,
                 'quantite' => $quantity,
                 'prix_centimes' => $priceInCents,
                 'prix' => $priceInCents / 100,
@@ -963,6 +956,8 @@ class CommandeController extends Controller
                     'variant_id' => $variant?->id,
                     'variant_name' => $variant?->nom,
                     'variant_sku' => $variant?->sku,
+                    'variant_options' => $item['options'] ?? null,
+                    'personalisation' => $item['personnalisation'] ?? null,
                     'quantity' => (int) $item['quantite'],
                     'unit_price_cents' => (int) ($item['prix_centimes'] ?? round(
                         (float) ($item['prix_unitaire'] ?? $item['prix'] ?? $product->prix) * 100

@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
-    <title>{{ $produit->nom }} - LeGrandMarché</title>
+    <title>{{ $produit->nom }} - {{ config('app.name') }}</title>
 
     <style>
         * {
@@ -622,7 +622,11 @@
 <header>
 
     <a href="{{ route('accueil') }}" class="logo">
-        LeGrandMarché
+        @if($siteLogoUrl)
+            <img src="{{ $siteLogoUrl }}" alt="{{ config('app.name') }}" class="inline-block max-h-12 max-w-48 object-contain">
+        @else
+            {{ config('app.name') }}
+        @endif
     </a>
 
     <nav>
@@ -743,14 +747,30 @@
                         @foreach($variantesActives as $variante)
                             <option value="{{ $variante->id }}"
                                     data-stock="{{ $variante->stock }}"
-                                    data-price="{{ number_format((float) ($variante->prix ?? $produit->prix), 2, '.', '') }}"
+                                    data-price="{{ number_format($variante->effectivePriceCents((float) $produit->prix_actuel) / 100, 2, '.', '') }}"
                                     @disabled($variante->stock < 1)>
                                 {{ $variante->nom }}
-                                — {{ number_format((float) ($variante->prix ?? $produit->prix), 2, ',', ' ') }} €
+                                @if(is_array($variante->options) && $variante->options !== [])
+                                    ({{ collect($variante->options)->map(fn ($value, $key) => ucfirst((string) $key).': '.(string) $value)->implode(', ') }})
+                                @endif
+                                — {{ number_format($variante->effectivePriceCents((float) $produit->prix_actuel) / 100, 2, ',', ' ') }} €
+                                @if($variante->prix_promotionnel !== null)
+                                    <small>(promotion)</small>
+                                @endif
                                 @if($variante->stock < 1) — Rupture de stock @else — {{ $variante->stock }} disponible(s) @endif
                             </option>
                         @endforeach
                     </select>
+                </div>
+            @endif
+
+            @if($produit->personnalisation_active)
+                <div class="detail" style="margin-top:20px;">
+                    <label for="personnalisation-produit"><strong>Personnalisation / gravure / instructions *</strong></label>
+                    <textarea id="personnalisation-produit" maxlength="2000" required
+                              form="add-to-cart-form"
+                              name="personnalisation"
+                              style="display:block;width:100%;margin-top:8px;padding:12px;background:#151515;color:#fff;border:1px solid #444;"></textarea>
                 </div>
             @endif
 
@@ -771,6 +791,9 @@
 
             <form id="buy-now-form" action="{{ route('panier.acheter-direct', $produit->id) }}" method="POST">
                 @csrf
+                @if($produit->personnalisation_active)
+                    <input type="hidden" name="personnalisation" value="">
+                @endif
                 @if($aDesVariantes)
                     <input type="hidden" name="variante_id" value="">
                 @endif
@@ -824,6 +847,26 @@
 
                         selector.addEventListener('change', refreshVariant);
                         refreshVariant();
+                    })();
+                </script>
+            @endif
+
+            @if($produit->personnalisation_active)
+                <script>
+                    (() => {
+                        const source = document.getElementById('personnalisation-produit');
+                        const buyNow = document.getElementById('buy-now-form');
+
+                        if (!source || !buyNow) {
+                            return;
+                        }
+
+                        const sync = () => {
+                            buyNow.elements.personnalisation.value = source.value;
+                        };
+
+                        source.addEventListener('input', sync);
+                        sync();
                     })();
                 </script>
             @endif
@@ -1079,7 +1122,7 @@
 </div>
 
 <footer>
-    © {{ date('Y') }} LeGrandMarché — Tous droits réservés.
+    © {{ date('Y') }} {{ config('app.name') }} — Tous droits réservés.
 </footer>
 
 </body>

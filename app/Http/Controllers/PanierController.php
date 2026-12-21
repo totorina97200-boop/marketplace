@@ -54,7 +54,9 @@ class PanierController extends Controller
             $choixInvalide = $variantesCjNonMappees
                 || ($varianteRequise && ! $variante)
                 || (! $varianteRequise && $identifiants['variante_id'] !== null);
-            $prix = $variante?->prix ?? $produit->prix;
+            $prix = $variante
+                ? $variante->effectivePriceCents((float) $produit->prix_actuel) / 100
+                : (float) $produit->prix_actuel;
             $stock = $variante?->stock ?? ($varianteRequise ? 0 : $produit->availableStock());
             $disponible = $produit->isPubliclyAvailable()
                 && ! $choixInvalide
@@ -98,6 +100,7 @@ class PanierController extends Controller
         $donnees = $request->validate([
             'quantite' => ['nullable', 'integer', 'min:1', 'max:99'],
             'variante_id' => ['nullable', 'integer', 'min:1'],
+            'personnalisation' => ['nullable', 'string', 'max:2000'],
         ]);
         $quantiteDemandee = $donnees['quantite'] ?? 1;
         $produit->load(['boutique', 'variantes', 'variantesActives']);
@@ -108,6 +111,11 @@ class PanierController extends Controller
 
         if (! $produit->isPubliclyAvailable()) {
             return back()->with('erreur', 'Ce produit n’est pas disponible.');
+        }
+
+        $personnalisation = trim((string) ($donnees['personnalisation'] ?? ''));
+        if ($produit->personnalisation_active && $personnalisation === '') {
+            return back()->with('erreur', 'Une personnalisation est requise pour ce produit.');
         }
 
         if ($produit->hasUnmappedCjVariants()) {
@@ -134,7 +142,11 @@ class PanierController extends Controller
         }
 
         $panier = session()->get('panier', []);
-        $key = PanierArticleKey::make($produit->id, $variante?->id);
+        $key = PanierArticleKey::make(
+            $produit->id,
+            $variante?->id,
+            $produit->personnalisation_active ? $personnalisation : null
+        );
         $quantiteLignesProduit = 0;
 
         foreach ($panier as $articleKey => $article) {
@@ -161,7 +173,10 @@ class PanierController extends Controller
             'nom' => $produit->nom,
             'variante_nom' => $variante?->nom,
             'variante_sku' => $variante?->sku,
-            'prix' => (float) ($variante?->prix ?? $produit->prix),
+            'personnalisation' => $personnalisation !== '' ? $personnalisation : null,
+            'prix' => $variante
+                ? $variante->effectivePriceCents((float) $produit->prix_actuel) / 100
+                : (float) $produit->prix_actuel,
             'quantite' => $quantiteTotale,
             'image' => $produit->image_url,
             'stock' => $stockDisponible,
@@ -178,12 +193,18 @@ class PanierController extends Controller
         $donnees = $request->validate([
             'quantite' => ['required', 'integer', 'min:1', 'max:99'],
             'variante_id' => ['nullable', 'integer', 'min:1'],
+            'personnalisation' => ['nullable', 'string', 'max:2000'],
         ]);
         $quantite = $donnees['quantite'];
         $produit->load(['boutique', 'variantes', 'variantesActives']);
         $varianteId = isset($donnees['variante_id']) ? (int) $donnees['variante_id'] : null;
         $variante = $this->varianteSelectionnee($produit, $varianteId);
         $stockDisponible = (int) ($variante?->stock ?? $produit->availableStock());
+        $personnalisation = trim((string) ($donnees['personnalisation'] ?? ''));
+
+        if ($produit->personnalisation_active && $personnalisation === '') {
+            return back()->with('erreur', 'Une personnalisation est requise pour ce produit.');
+        }
 
         if (
             ! $produit->isPubliclyAvailable() ||
@@ -197,13 +218,20 @@ class PanierController extends Controller
 
         session()->put('checkout_source', 'direct');
         session()->put('achat_direct_items', [
-            PanierArticleKey::make($produit->id, $variante?->id) => [
+            PanierArticleKey::make(
+                $produit->id,
+                $variante?->id,
+                $produit->personnalisation_active ? $personnalisation : null
+            ) => [
                 'id' => $produit->id,
                 'variante_id' => $variante?->id,
                 'nom' => $produit->nom,
                 'variante_nom' => $variante?->nom,
                 'variante_sku' => $variante?->sku,
-                'prix' => (float) ($variante?->prix ?? $produit->prix),
+                'personnalisation' => $personnalisation !== '' ? $personnalisation : null,
+                'prix' => $variante
+                    ? $variante->effectivePriceCents((float) $produit->prix_actuel) / 100
+                    : (float) $produit->prix_actuel,
                 'quantite' => $quantite,
                 'image' => $produit->image_url,
                 'stock' => $stockDisponible,
@@ -249,7 +277,7 @@ class PanierController extends Controller
             ! $produit->isPubliclyAvailable() ||
             $produit->hasUnmappedCjVariants() ||
             ($produit->hasActiveVariants() && ! $variante) ||
-            (! $produit->hasActiveVariants() && $varianteId !== null) ||
+            (! $produit->hasActiveVariants() && $identifiants['variante_id'] !== null) ||
             $donnees['quantite'] + $autresQuantites > 99 ||
             $donnees['quantite'] > $stockDisponible
         ) {

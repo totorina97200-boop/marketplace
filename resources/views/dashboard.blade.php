@@ -3,7 +3,7 @@
 
     <x-slot name="header">
         <div class="dashboard-header">
-            <span>LeGrandMarché</span>
+            <span>{{ config('app.name') }}</span>
             <h2>Mon espace personnel</h2>
         </div>
     </x-slot>
@@ -289,7 +289,7 @@
 
             <!-- BIENVENUE -->
             <div class="welcome-card">
-                <div class="welcome-label">Votre espace LeGrandMarché</div>
+                <div class="welcome-label">Votre espace {{ config('app.name') }}</div>
 
                 <h1>Bonjour {{ auth()->user()->name }}.</h1>
 
@@ -584,7 +584,7 @@
                     </div>
 
                     <p class="section-description">
-                        Pilotez LeGrandMarché : commerçants, commandes,
+                        Pilotez {{ config('app.name') }} : commerçants, commandes,
                         catégories et avis clients.
                     </p>
 

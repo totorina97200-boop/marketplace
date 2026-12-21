@@ -5,7 +5,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
-    <title>{{ $boutique->nom }} | LeGrandMarché</title>
+    <title>{{ $boutique->nom }} | {{ config('app.name') }}</title>
 
     <style>
         * {
@@ -391,7 +391,11 @@
     <header class="topbar">
 
         <a href="{{ route('accueil') }}" class="brand">
-            LeGrandMarché
+            @if($siteLogoUrl)
+                <img src="{{ $siteLogoUrl }}" alt="{{ config('app.name') }}" class="inline-block max-h-12 max-w-48 object-contain">
+            @else
+                {{ config('app.name') }}
+            @endif
         </a>
 
         <nav class="top-links">
@@ -642,7 +646,7 @@
     </section>
 
     <footer>
-        © {{ date('Y') }} LeGrandMarché — Tous droits réservés.
+        © {{ date('Y') }} {{ config('app.name') }} — Tous droits réservés.
     </footer>
 
 </div>

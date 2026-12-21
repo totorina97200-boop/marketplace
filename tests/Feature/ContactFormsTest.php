@@ -6,6 +6,8 @@ use App\Mail\ContactSubmissionReceived;
 use App\Models\Boutique;
 use App\Models\Categorie;
 use App\Models\ContactSubmission;
+use App\Models\ContactSubmissionMailEvent;
+use App\Models\SiteConfiguration;
 use App\Models\SiteContactSetting;
 use App\Models\User;
 use App\Notifications\MessageReceived;
@@ -14,6 +16,7 @@ use Database\Seeders\CategorieSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Notification;
+use RuntimeException;
 use Tests\Support\CreatesPublishedLegalDocuments;
 use Illuminate\Support\Str;
 use Tests\TestCase;
@@ -125,6 +128,7 @@ class ContactFormsTest extends TestCase
     public function test_guest_contact_submission_is_persisted_notifies_admin_and_emails_configured_recipient(): void
     {
         $admin = User::factory()->create(['role' => 'admin']);
+        SiteConfiguration::current()->update(['site_name' => 'Marché de démonstration']);
         SiteContactSetting::current()->update([
             'recipient_email' => 'contact@example.test',
         ]);
@@ -160,6 +164,7 @@ class ContactFormsTest extends TestCase
             $rendered = $mail->render();
 
             return $mail->submission->email === 'visiteur@example.test'
+                && $mail->envelope()->subject === 'Contact Marché de démonstration : Question sur une commande'
                 && str_contains($rendered, '&lt;script&gt;')
                 && ! str_contains($rendered, '<script>alert("xss")</script>');
         });
@@ -185,6 +190,101 @@ class ContactFormsTest extends TestCase
             ->assertSessionHasErrors('email');
 
         $this->assertDatabaseCount('contact_submissions', 0);
+    }
+
+    public function test_admin_can_retry_failed_contact_email_once_and_review_attempt_history(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $submission = ContactSubmission::query()->create([
+            'name' => 'Visiteur Exemple',
+            'email' => 'visiteur@example.test',
+            'subject' => 'Question',
+            'message' => 'Bonjour',
+            'recipient_email' => 'support@example.test',
+            'mail_status' => 'failed',
+            'mail_attempt_count' => 1,
+            'mail_last_error' => 'Le fournisseur de courriel n’a pas confirmé la remise.',
+        ]);
+        $submission->mailEvents()->createMany([
+            [
+                'status' => 'attempting',
+                'recipient_email' => 'support@example.test',
+            ],
+            [
+                'status' => 'failed',
+                'recipient_email' => 'support@example.test',
+                'error_message' => 'Le fournisseur de courriel n’a pas confirmé la remise.',
+            ],
+        ]);
+        Mail::fake();
+
+        $this->actingAs($admin)
+            ->from(route('admin.contact.index'))
+            ->post(route('admin.contact.submissions.retry-email', $submission))
+            ->assertRedirect(route('admin.contact.index'))
+            ->assertSessionHas('success', 'Le courriel a été envoyé.');
+
+        $this->assertSame('sent', $submission->fresh()->mail_status);
+        $this->assertSame(2, $submission->fresh()->mail_attempt_count);
+        $this->assertSame(4, ContactSubmissionMailEvent::query()->count());
+        Mail::assertSent(ContactSubmissionReceived::class);
+
+        $this->actingAs($admin)
+            ->from(route('admin.contact.index'))
+            ->post(route('admin.contact.submissions.retry-email', $submission))
+            ->assertRedirect(route('admin.contact.index'))
+            ->assertSessionHas('error');
+
+        $this->assertSame(4, ContactSubmissionMailEvent::query()->count());
+        $this->assertSame(2, $submission->fresh()->mail_attempt_count);
+    }
+
+    public function test_contact_email_failure_is_recorded_without_exposing_provider_details(): void
+    {
+        SiteContactSetting::current()->update([
+            'recipient_email' => 'support@example.test',
+        ]);
+        Notification::fake();
+        Mail::shouldReceive('to')
+            ->once()
+            ->with('support@example.test')
+            ->andThrow(new RuntimeException('private-provider-detail'));
+
+        $this->post(route('contact.store'), [
+            'name' => 'Visiteur Exemple',
+            'email' => 'visiteur@example.test',
+            'subject' => 'Question',
+            'message' => 'Bonjour',
+        ])
+            ->assertRedirect(route('contact.show'))
+            ->assertSessionHas('success', 'Votre message est enregistré dans l’espace d’administration, mais le courriel de notification n’a pas pu être envoyé.');
+
+        $submission = ContactSubmission::query()->sole();
+        $this->assertSame('failed', $submission->mail_status);
+        $this->assertSame(1, $submission->mail_attempt_count);
+        $this->assertStringNotContainsString('private-provider-detail', $submission->mail_last_error);
+        $this->assertSame(['failed', 'attempting'], $submission->mailEvents()->pluck('status')->all());
+    }
+
+    public function test_non_admin_cannot_replay_failed_contact_email(): void
+    {
+        $customer = User::factory()->create(['role' => 'client']);
+        $submission = ContactSubmission::query()->create([
+            'name' => 'Visiteur Exemple',
+            'email' => 'visiteur@example.test',
+            'subject' => 'Question',
+            'message' => 'Bonjour',
+            'recipient_email' => 'support@example.test',
+            'mail_status' => 'failed',
+            'mail_attempt_count' => 1,
+        ]);
+
+        $this->actingAs($customer)
+            ->post(route('admin.contact.submissions.retry-email', $submission))
+            ->assertForbidden();
+
+        $this->assertSame('failed', $submission->fresh()->mail_status);
+        $this->assertDatabaseCount('contact_submission_mail_events', 0);
     }
 
     public function test_public_site_contact_rejects_honeypot_submissions_without_storing_them(): void

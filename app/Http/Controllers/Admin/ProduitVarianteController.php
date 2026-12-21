@@ -33,15 +33,37 @@ class ProduitVarianteController extends Controller
         ProduitVarianteService $produitVarianteService
     ) {
         $donnees = $request->validate([
+            'option_groups' => ['nullable', 'json'],
+            'personnalisation_active' => ['nullable', 'boolean'],
             'variantes' => ['nullable', 'array', 'max:100'],
             'variantes.*.id' => ['nullable', 'integer'],
             'variantes.*.nom' => ['required', 'string', 'max:255'],
             'variantes.*.sku' => ['nullable', 'string', 'max:100'],
             'variantes.*.prix' => ['nullable', 'numeric', 'gt:0', 'max:999999.99'],
+            'variantes.*.prix_promotionnel' => ['nullable', 'numeric', 'gt:0', 'max:999999.99'],
+            'variantes.*.options' => ['nullable', 'json'],
+            'variantes.*.supplier_variant_id' => ['nullable', 'string', 'max:191'],
+            'variantes.*.supplier_cost' => ['nullable', 'numeric', 'min:0', 'max:999999.99'],
+            'variantes.*.supplier_cost_currency' => [
+                'required_with:variantes.*.supplier_cost',
+                'nullable',
+                'string',
+                'regex:/^[A-Za-z]{3}$/',
+                'prohibited_if:variantes.*.supplier_cost,null',
+            ],
             'variantes.*.stock' => ['required', 'integer', 'min:0', 'max:1000000'],
             'variantes.*.actif' => ['nullable', 'boolean'],
         ]);
 
+        $optionGroups = $donnees['option_groups'] ?? null;
+        $optionGroups = is_string($optionGroups) && trim($optionGroups) !== ''
+            ? json_decode($optionGroups, true)
+            : null;
+
+        $produit->update([
+            'option_groups' => is_array($optionGroups) ? $optionGroups : null,
+            'personnalisation_active' => $request->boolean('personnalisation_active'),
+        ]);
         $produitVarianteService->synchroniser($produit, $donnees['variantes'] ?? []);
 
         return redirect()

@@ -7,8 +7,11 @@ use App\Http\Controllers\Admin\CategorieController;
 use App\Http\Controllers\Admin\CommandeController;
 use App\Http\Controllers\Admin\ContactController as AdminContactController;
 use App\Http\Controllers\Admin\DemandeController;
+use App\Http\Controllers\Admin\EmailTemplateController;
 use App\Http\Controllers\Admin\FacturationExpeditionController;
 use App\Http\Controllers\Admin\LegalCenterController;
+use App\Http\Controllers\Admin\SiteConfigurationController;
+use App\Http\Controllers\Admin\UserManagementController;
 use App\Http\Controllers\AvisController as AvisClientController;
 use App\Http\Controllers\CommandeController as ClientCommandeController;
 use App\Http\Controllers\Commercant\BoutiqueController as CommercantBoutiqueController;
@@ -344,7 +347,7 @@ Route::middleware(['auth'])->group(function () {
     // ESPACE COMMERÇANT
     // ========================================
 
-    Route::middleware(['commercant'])
+    Route::middleware(['commercant', 'verified'])
         ->prefix('commercant')
         ->name('commercant.')
         ->group(function () {
@@ -407,10 +410,33 @@ Route::middleware(['auth'])->group(function () {
     // ESPACE ADMINISTRATEUR
     // ========================================
 
-    Route::middleware(['admin'])
+    Route::middleware(['admin', 'verified'])
         ->prefix('admin')
         ->name('admin.')
         ->group(function () {
+
+            Route::get('/users', [UserManagementController::class, 'index'])
+                ->name('users.index');
+
+            Route::get('/users/{user}', [UserManagementController::class, 'show'])
+                ->name('users.show');
+
+            Route::patch('/users/{user}', [UserManagementController::class, 'update'])
+                ->name('users.update');
+
+            Route::get('/configuration', [SiteConfigurationController::class, 'index'])
+                ->name('site-configuration.index');
+
+            Route::patch('/configuration', [SiteConfigurationController::class, 'update'])
+                ->name('site-configuration.update');
+
+            Route::get('/notifications/email-templates', [EmailTemplateController::class, 'index'])
+                ->name('notifications.email-templates.index');
+
+            Route::patch('/notifications/email-templates/{emailTemplate}', [
+                EmailTemplateController::class,
+                'update',
+            ])->name('notifications.email-templates.update');
 
             Route::get('/legal', [LegalCenterController::class, 'index'])
                 ->name('legal.index');
@@ -440,6 +466,11 @@ Route::middleware(['auth'])->group(function () {
 
             Route::patch('/contact', [AdminContactController::class, 'update'])
                 ->name('contact.update');
+
+            Route::post('/contact/submissions/{submission}/retry-email', [
+                ContactController::class,
+                'retryEmail',
+            ])->name('contact.submissions.retry-email');
 
             Route::get('/carrousel', [CarouselController::class, 'index'])
                 ->name('carousel.index');
@@ -592,6 +623,11 @@ Route::middleware(['auth'])->group(function () {
                 FacturationExpeditionController::class,
                 'retryBalanceTransactionReconciliation',
             ])->name('facturation-expeditions.balance-transactions.reconcile');
+
+            Route::post('/facturation-expeditions/refunds/{record}/stock-allocations', [
+                FacturationExpeditionController::class,
+                'allocateRefundStock',
+            ])->name('facturation-expeditions.refunds.stock-allocations.store');
 
             Route::post('/facturation-expeditions/commandes/{commande}/documents', [
                 FacturationExpeditionController::class,

@@ -15,6 +15,7 @@ use App\Models\DeliverySetting;
 use App\Notifications\DeliveryMilestoneNotification;
 use App\Notifications\StatutCommandeModifie;
 use App\Services\DeliveryQuoteService;
+use App\Services\StockCommandeService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -697,7 +698,11 @@ class CommandeController extends Controller
     }
 
     // Modifier le statut d'une commande
-    public function updateStatut(Request $request, Commande $commande)
+    public function updateStatut(
+        Request $request,
+        Commande $commande,
+        StockCommandeService $stockCommandeService
+    )
     {
         $request->validate([
             'statut' => [
@@ -717,6 +722,19 @@ class CommandeController extends Controller
         $ancienStatut = $commande->statut;
         $nouveauStatut = $request->statut;
 
+        if (
+            $nouveauStatut === 'annulee'
+            && in_array($commande->statut_paiement, [
+                'paye',
+                'remboursement_en_cours',
+                'remboursement_echoue',
+            ], true)
+        ) {
+            throw ValidationException::withMessages([
+                'statut' => 'Un paiement confirmé doit être remboursé et confirmé par Stripe avant l’annulation de la commande.',
+            ]);
+        }
+
         $commande->update([
             'statut' => $nouveauStatut,
             'preparation_started_at' => $nouveauStatut === 'en_preparation'
@@ -726,6 +744,13 @@ class CommandeController extends Controller
                 ? ($commande->shipped_at ?? now())
                 : $commande->shipped_at,
         ]);
+
+        if ($nouveauStatut === 'annulee' && $ancienStatut !== 'annulee') {
+            $reason = $commande->statut_paiement === 'rembourse'
+                ? 'refunded'
+                : 'cancelled';
+            $stockCommandeService->restituerCommande($commande, $reason);
+        }
 
         // Notifier le client uniquement si le statut a changé
         if ($ancienStatut !== $nouveauStatut) {

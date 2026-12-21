@@ -9,5 +9,5 @@
 
 Répondez directement à ce courriel pour contacter le visiteur.
 
-— LeGrandMarché
+— {{ config('app.name') }}
 </x-mail::message>

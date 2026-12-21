@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>LeGrandMarché</title>
+    <title>{{ config('app.name') }}</title>
 
     <style>
         * {
@@ -1350,7 +1350,13 @@
 
     <header class="home-header">
         <div class="home-header-inner">
-            <a href="{{ route('accueil') }}" class="home-brand">LeGrandMarché</a>
+            <a href="{{ route('accueil') }}" class="home-brand">
+                @if($siteLogoUrl)
+                    <img src="{{ $siteLogoUrl }}" alt="{{ config('app.name') }}" class="inline-block max-h-12 max-w-48 object-contain">
+                @else
+                    {{ config('app.name') }}
+                @endif
+            </a>
 
             <form action="{{ route('accueil') }}" method="GET" class="home-search">
                 <input
@@ -1449,7 +1455,7 @@
                             alt=""
                         >
                         <div class="promo-copy">
-                            <span class="promo-kicker">À la une · LeGrandMarché</span>
+                            <span class="promo-kicker">À la une · {{ config('app.name') }}</span>
                             @if($loop->first)
                                 <h1 class="promo-title">{{ $promotion->text }}</h1>
                             @else
@@ -1618,7 +1624,7 @@
     <!-- INTRODUCTION -->
 
     <section class="intro" id="informations">
-        <div class="intro-label">L'univers LeGrandMarché</div>
+        <div class="intro-label">L'univers {{ config('app.name') }}</div>
         <h2>Le goût des belles découvertes.</h2>
         <p>
             Plusieurs boutiques, une seule destination.
@@ -1831,11 +1837,15 @@
 
     <footer class="site-footer">
 
-        <div class="footer-brand">LeGrandMarché</div>
+        <div class="footer-brand">{{ config('app.name') }}</div>
 
         <p>
-            L'élégance du shopping.<br>
-            Découvrez, explorez et commandez auprès de nos boutiques partenaires.
+            @if($siteConfiguration?->description)
+                {{ $siteConfiguration->description }}
+            @else
+                L'élégance du shopping.<br>
+                Découvrez, explorez et commandez auprès de nos boutiques partenaires.
+            @endif
         </p>
 
         <a href="{{ route('contact.show') }}" class="footer-contact">Nous contacter</a>
@@ -1846,7 +1856,7 @@
         </nav>
 
         <div class="footer-bottom">
-            © {{ date('Y') }} LeGrandMarché — Tous droits réservés.
+            © {{ date('Y') }} {{ config('app.name') }} — Tous droits réservés.
         </div>
 
     </footer>

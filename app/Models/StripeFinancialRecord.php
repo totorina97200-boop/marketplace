@@ -41,4 +41,9 @@ class StripeFinancialRecord extends Model
     {
         return $this->hasMany(StripeFinancialAllocation::class);
     }
+
+    public function stockAllocations(): HasMany
+    {
+        return $this->hasMany(StripeRefundStockAllocation::class);
+    }
 }

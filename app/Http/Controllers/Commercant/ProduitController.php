@@ -95,6 +95,8 @@ class ProduitController extends Controller
             'length_cm' => 'required|numeric|min:0.1|max:10000',
             'width_cm' => 'required|numeric|min:0.1|max:10000',
             'height_cm' => 'required|numeric|min:0.1|max:10000',
+            'option_groups' => ['nullable', 'json'],
+            'personnalisation_active' => ['nullable', 'boolean'],
             ...$this->variantRules(),
         ]);
         $donnees['weight_grams'] = $this->weightInGrams(
@@ -122,6 +124,11 @@ class ProduitController extends Controller
                 'length_cm' => $donnees['length_cm'],
                 'width_cm' => $donnees['width_cm'],
                 'height_cm' => $donnees['height_cm'],
+                'option_groups' => $this->decodeOptionGroups($donnees['option_groups'] ?? null),
+                'personnalisation_active' => filter_var(
+                    $donnees['personnalisation_active'] ?? false,
+                    FILTER_VALIDATE_BOOLEAN
+                ),
             ]);
 
             $produitVarianteService->synchroniser($produit, $donnees['variantes'] ?? []);
@@ -198,6 +205,8 @@ class ProduitController extends Controller
             'length_cm' => 'required|numeric|min:0.1|max:10000',
             'width_cm' => 'required|numeric|min:0.1|max:10000',
             'height_cm' => 'required|numeric|min:0.1|max:10000',
+            'option_groups' => ['nullable', 'json'],
+            'personnalisation_active' => ['nullable', 'boolean'],
             ...$this->variantRules(),
         ]);
         $donnees['weight_grams'] = $this->weightInGrams(
@@ -231,6 +240,11 @@ class ProduitController extends Controller
                 'length_cm' => $donnees['length_cm'],
                 'width_cm' => $donnees['width_cm'],
                 'height_cm' => $donnees['height_cm'],
+                'option_groups' => $this->decodeOptionGroups($donnees['option_groups'] ?? null),
+                'personnalisation_active' => filter_var(
+                    $donnees['personnalisation_active'] ?? false,
+                    FILTER_VALIDATE_BOOLEAN
+                ),
             ]);
 
             $produitVarianteService->synchroniser(
@@ -302,8 +316,30 @@ class ProduitController extends Controller
             'variantes.*.nom' => ['required', 'string', 'max:255'],
             'variantes.*.sku' => ['nullable', 'string', 'max:100'],
             'variantes.*.prix' => ['nullable', 'numeric', 'gt:0', 'max:999999.99'],
+            'variantes.*.prix_promotionnel' => ['nullable', 'numeric', 'gt:0', 'max:999999.99'],
+            'variantes.*.options' => ['nullable', 'json'],
+            'variantes.*.supplier_variant_id' => ['nullable', 'string', 'max:191'],
+            'variantes.*.supplier_cost' => ['nullable', 'numeric', 'min:0', 'max:999999.99'],
+            'variantes.*.supplier_cost_currency' => [
+                'required_with:variantes.*.supplier_cost',
+                'nullable',
+                'string',
+                'regex:/^[A-Za-z]{3}$/',
+                'prohibited_if:variantes.*.supplier_cost,null',
+            ],
             'variantes.*.stock' => ['required', 'integer', 'min:0', 'max:1000000'],
             'variantes.*.actif' => ['nullable', 'boolean'],
         ];
+    }
+
+    private function decodeOptionGroups(?string $optionGroups): ?array
+    {
+        if ($optionGroups === null || trim($optionGroups) === '') {
+            return null;
+        }
+
+        $decoded = json_decode($optionGroups, true);
+
+        return is_array($decoded) ? $decoded : null;
     }
 }

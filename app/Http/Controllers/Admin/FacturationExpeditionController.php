@@ -9,7 +9,9 @@ use App\Models\CommandeDocument;
 use App\Models\FacturationSetting;
 use App\Models\PaiementBoutique;
 use App\Models\StripeBalanceTransaction;
+use App\Models\StripeFinancialRecord;
 use App\Services\StripeBalanceTransactionService;
+use App\Services\StripeRefundStockAllocationService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -57,6 +59,9 @@ class FacturationExpeditionController extends Controller
                 'paiementsBoutiques.financialAllocations.financialRecord',
                 'paiementsBoutiques.stripeBalanceTransactions',
                 'stripeFinancialRecords.allocations.paiementBoutique.boutique',
+                'stripeFinancialRecords.stockAllocations',
+                'stripeFinancialRecords.stockAllocations.ligneCommande',
+                'stripeFinancialRecords.stockAllocations.actor',
                 'stripeBalanceTransactions',
                 'factures.boutique',
                 'documents.boutique',
@@ -166,6 +171,42 @@ class FacturationExpeditionController extends Controller
             'filters',
             'settings'
         ));
+    }
+
+    public function allocateRefundStock(
+        Request $request,
+        StripeFinancialRecord $record,
+        StripeRefundStockAllocationService $allocationService
+    ): RedirectResponse {
+        $data = $request->validate([
+            'allocations' => ['required', 'array', 'min:1'],
+            'allocations.*.ligne_commande_id' => [
+                'required',
+                'integer',
+                'distinct',
+                Rule::exists('ligne_commandes', 'id'),
+            ],
+            'allocations.*.quantity' => ['required', 'integer', 'min:0'],
+            'evidence' => ['required', 'string', 'max:2000'],
+        ]);
+
+        $lineQuantities = collect($data['allocations'])
+            ->filter(fn (array $allocation): bool => (int) $allocation['quantity'] > 0)
+            ->mapWithKeys(fn (array $allocation): array => [
+                (int) $allocation['ligne_commande_id'] => (int) $allocation['quantity'],
+            ])
+            ->all();
+
+        $allocationService->allocate(
+            $record,
+            $request->user(),
+            $lineQuantities,
+            $data['evidence']
+        );
+
+        return redirect()
+            ->route('admin.facturation-expeditions.index')
+            ->with('success', 'L’allocation du stock remboursé a été rapprochée.');
     }
 
     public function updateBoutiquePayoutClassification(

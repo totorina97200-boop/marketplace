@@ -1,7 +1,7 @@
 <x-app-layout>
     <x-slot name="header">
         <div>
-            <p style="font-size:11px;letter-spacing:2px;color:#9b713f;font-weight:bold;">LeGrandMarché · Catalogue CJ</p>
+            <p style="font-size:11px;letter-spacing:2px;color:#9b713f;font-weight:bold;">{{ config('app.name') }} · Catalogue CJ</p>
             <h2 style="font-size:22px;font-weight:bold;">Modifier la fiche produit</h2>
         </div>
     </x-slot>

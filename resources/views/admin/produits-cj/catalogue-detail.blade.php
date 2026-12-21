@@ -1,7 +1,7 @@
 <x-app-layout>
     <x-slot name="header">
         <div>
-            <p style="font-size:11px;letter-spacing:2px;color:#9b713f;font-weight:bold;">LeGrandMarché · CJdropshipping</p>
+            <p style="font-size:11px;letter-spacing:2px;color:#9b713f;font-weight:bold;">{{ config('app.name') }} · CJdropshipping</p>
             <h2 style="font-size:22px;font-weight:bold;">Détails du produit fournisseur</h2>
         </div>
     </x-slot>

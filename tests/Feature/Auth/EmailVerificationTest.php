@@ -55,4 +55,23 @@ class EmailVerificationTest extends TestCase
 
         $this->assertFalse($user->fresh()->hasVerifiedEmail());
     }
+
+    public function test_unverified_user_can_sign_in_and_access_guest_checkout(): void
+    {
+        $user = User::factory()->unverified()->create();
+
+        $this->post(route('login'), [
+            'email' => $user->email,
+            'password' => 'password',
+        ])->assertRedirect(route('dashboard', absolute: false));
+
+        $this->actingAs($user)
+            ->get(route('profile.edit'))
+            ->assertOk();
+
+        auth()->logout();
+
+        $this->get(route('commandes.create'))
+            ->assertRedirect(route('panier.index'));
+    }
 }

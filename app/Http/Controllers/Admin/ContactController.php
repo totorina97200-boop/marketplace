@@ -5,8 +5,10 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\ContactSubmission;
 use App\Models\SiteContactSetting;
+use App\Models\SiteContactSettingEvent;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
 
 class ContactController extends Controller
@@ -18,8 +20,14 @@ class ContactController extends Controller
             ->latest('created_at')
             ->limit(50)
             ->get();
+        $submissions->load('mailEvents.actor');
+        $events = SiteContactSettingEvent::query()
+            ->with('actor')
+            ->latest('created_at')
+            ->limit(25)
+            ->get();
 
-        return view('admin.contact.index', compact('settings', 'submissions'));
+        return view('admin.contact.index', compact('settings', 'submissions', 'events'));
     }
 
     public function update(Request $request): RedirectResponse
@@ -43,7 +51,8 @@ class ContactController extends Controller
             'show_social_links' => ['sometimes', 'boolean'],
         ]);
 
-        SiteContactSetting::current()->update([
+        $settings = SiteContactSetting::current();
+        $values = [
             ...$data,
             'social_links' => $data['social_links'] ?? [],
             'show_email' => $request->boolean('show_email'),
@@ -51,8 +60,24 @@ class ContactController extends Controller
             'show_address' => $request->boolean('show_address'),
             'show_hours' => $request->boolean('show_hours'),
             'show_social_links' => $request->boolean('show_social_links'),
-        ]);
+        ];
+        $changedFields = collect($values)
+            ->filter(fn ($value, $key) => $settings->getAttribute($key) !== $value)
+            ->keys()
+            ->all();
 
-        return back()->with('success', 'La page Contact a été mise à jour.');
+        if ($changedFields !== []) {
+            DB::transaction(function () use ($settings, $values, $changedFields, $request): void {
+                $settings->update($values);
+                SiteContactSettingEvent::query()->create([
+                    'actor_id' => $request->user()->id,
+                    'changed_fields' => $changedFields,
+                ]);
+            });
+        }
+
+        return back()->with('success', $changedFields === []
+            ? 'Les informations de contact sont déjà à jour.'
+            : 'La page Contact a été mise à jour et journalisée.');
     }
 }

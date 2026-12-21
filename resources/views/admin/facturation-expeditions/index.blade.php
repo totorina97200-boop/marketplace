@@ -411,6 +411,48 @@
                                         @endif
                                     </p>
                                 @endforeach
+                                @foreach($record->stockAllocations as $stockAllocation)
+                                    <p style="color:#aaa;">
+                                        Stock restitué · {{ $stockAllocation->ligneCommande?->designation() ?? 'Ligne indisponible' }}
+                                        · quantité {{ $stockAllocation->quantity }}
+                                        · preuve {{ $stockAllocation->evidence }}
+                                        · admin {{ $stockAllocation->actor?->name ?? 'compte supprimé' }}
+                                        · {{ $stockAllocation->stock_restored_at?->format('d/m/Y H:i') }}
+                                    </p>
+                                @endforeach
+                                @if($record->object_type === 'refund' && $record->status === 'succeeded')
+                                    <form method="POST" action="{{ route('admin.facturation-expeditions.refunds.stock-allocations.store', $record) }}" style="margin-top:10px;padding:10px;background:#111;border-radius:8px;">
+                                        @csrf
+                                        <strong>Restituer le stock lié à ce remboursement confirmé</strong>
+                                        @foreach($commande->lignes as $lineIndex => $line)
+                                            @php
+                                                $existingStockAllocation = $record->stockAllocations->firstWhere('ligne_commande_id', $line->id);
+                                                $remainingStockQuantity = (int) $line->quantite - (int) $line->stock_restored_quantity;
+                                            @endphp
+                                            <div style="display:flex;gap:8px;align-items:center;margin-top:8px;">
+                                                <input type="hidden" name="allocations[{{ $lineIndex }}][ligne_commande_id]" value="{{ $line->id }}">
+                                                <label style="flex:1;">
+                                                    {{ $line->designation() }} · restant {{ $remainingStockQuantity }}
+                                                    <input
+                                                        type="number"
+                                                        name="allocations[{{ $lineIndex }}][quantity]"
+                                                        min="0"
+                                                        max="{{ $existingStockAllocation?->quantity ?? $remainingStockQuantity }}"
+                                                        value="{{ $existingStockAllocation?->quantity ?? 0 }}"
+                                                        style="display:block;width:100%;background:#222;color:#fff;padding:6px;"
+                                                    >
+                                                </label>
+                                            </div>
+                                        @endforeach
+                                        <label style="display:block;margin-top:8px;">
+                                            Référence de preuve de retour ou destruction
+                                            <input name="evidence" required maxlength="2000" style="display:block;width:100%;background:#222;color:#fff;padding:6px;">
+                                        </label>
+                                        <button style="margin-top:8px;background:#bd984e;color:#111;padding:8px 12px;border-radius:8px;font-weight:bold;">
+                                            Enregistrer l’allocation auditée
+                                        </button>
+                                    </form>
+                                @endif
                             </div>
                         @empty
                             <p style="color:#aaa;">Aucun remboursement ou litige rapproché.</p>

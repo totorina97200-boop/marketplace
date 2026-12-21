@@ -170,6 +170,41 @@ class CategoryMarketplaceTest extends TestCase
             ->assertJsonMissing(['id' => $child->id, 'nom' => $child->nom]);
     }
 
+    public function test_merchant_cannot_create_a_supplier_cost_without_a_currency(): void
+    {
+        $merchant = User::factory()->create(['role' => 'commercant']);
+        $this->createBoutique($merchant);
+        $parent = Categorie::where('nom', 'Mode et accessoires')->firstOrFail();
+        $child = $parent->sousCategories()->where('nom', 'Vêtements femme')->firstOrFail();
+
+        $this->actingAs($merchant)
+            ->from(route('commercant.produits.create'))
+            ->post(route('commercant.produits.store'), [
+                'nom' => 'Produit coût sans devise',
+                'categorie_parent_id' => $parent->id,
+                'categorie_id' => $child->id,
+                'prix' => 25,
+                'stock' => 1,
+                'express_enabled' => false,
+                'preparation_delay' => 'immediate',
+                'weight' => 500,
+                'weight_unit' => 'g',
+                'length_cm' => 10,
+                'width_cm' => 10,
+                'height_cm' => 10,
+                'variantes' => [[
+                    'nom' => 'Standard',
+                    'supplier_cost' => 12.50,
+                    'stock' => 1,
+                    'actif' => 1,
+                ]],
+            ])
+            ->assertRedirect(route('commercant.produits.create'))
+            ->assertSessionHasErrors('variantes.0.supplier_cost_currency');
+
+        $this->assertDatabaseMissing('produits', ['nom' => 'Produit coût sans devise']);
+    }
+
     public function test_shop_application_and_approval_preserve_type_category_and_specialties(): void
     {
         $user = User::factory()->create();

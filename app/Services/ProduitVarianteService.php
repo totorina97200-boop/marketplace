@@ -9,7 +9,7 @@ use Illuminate\Validation\ValidationException;
 class ProduitVarianteService
 {
     /**
-     * @param  array<int, array{id?: int|null, nom: string, sku?: string|null, prix?: numeric-string|float|null, stock: int, actif?: bool|int|string}>  $variantes
+     * @param  array<int, array{id?: int|null, nom: string, sku?: string|null, prix?: numeric-string|float|null, prix_promotionnel?: numeric-string|float|null, options?: array|string|null, supplier_variant_id?: string|null, supplier_cost?: numeric-string|float|null, supplier_cost_currency?: string|null, stock: int, actif?: bool|int|string}>  $variantes
      */
     public function synchroniser(Produit $produit, array $variantes): void
     {
@@ -62,37 +62,97 @@ class ProduitVarianteService
 
                 $nomsConserves[$cleNom] = true;
                 $sku = isset($donnees['sku']) ? trim($donnees['sku']) : '';
-                $sku = $sku === '' ? null : $sku;
+                $sku = $sku === ''
+                    ? 'VAR-'.$produitVerrouille->id.'-'.strtoupper(hash('sha256', $cleNom))
+                    : $sku;
 
-                if ($sku !== null) {
-                    $cleSku = mb_strtolower($sku);
+                $cleSku = mb_strtolower($sku);
 
-                    if (isset($skusConserves[$cleSku])) {
-                        throw ValidationException::withMessages([
-                            "variantes.{$index}.sku" => 'Chaque SKU doit être unique.',
-                        ]);
-                    }
+                if (isset($skusConserves[$cleSku])) {
+                    throw ValidationException::withMessages([
+                        "variantes.{$index}.sku" => 'Chaque SKU doit être unique.',
+                    ]);
+                }
 
-                    $skusConserves[$cleSku] = true;
+                $skusConserves[$cleSku] = true;
 
-                    $skuUtilise = DB::table('produit_variantes')
-                        ->where('sku', $sku)
-                        ->when($id !== null, fn ($query) => $query->where('id', '!=', $id))
-                        ->exists();
+                $skuUtilise = DB::table('produit_variantes')
+                    ->where('sku', $sku)
+                    ->when($id !== null, fn ($query) => $query->where('id', '!=', $id))
+                    ->exists();
 
-                    if ($skuUtilise) {
-                        throw ValidationException::withMessages([
-                            "variantes.{$index}.sku" => 'Ce SKU est déjà utilisé.',
-                        ]);
-                    }
+                if ($skuUtilise) {
+                    throw ValidationException::withMessages([
+                        "variantes.{$index}.sku" => 'Ce SKU est déjà utilisé.',
+                    ]);
                 }
 
                 $actif = filter_var($donnees['actif'] ?? true, FILTER_VALIDATE_BOOLEAN);
+                $prixNormal = $donnees['prix'] ?? null;
+                $prixPromotionnel = $donnees['prix_promotionnel'] ?? null;
+
+                if (
+                    $prixPromotionnel !== null
+                    && $prixNormal !== null
+                    && (int) round((float) $prixPromotionnel * 100) >= (int) round((float) $prixNormal * 100)
+                ) {
+                    throw ValidationException::withMessages([
+                        "variantes.{$index}.prix_promotionnel" => 'Le prix promotionnel doit être inférieur au prix normal.',
+                    ]);
+                }
+
+                $options = $donnees['options'] ?? null;
+                if (is_string($options)) {
+                    $trimmedOptions = trim($options);
+                    $options = $trimmedOptions === '' ? null : json_decode($trimmedOptions, true);
+
+                    if (! is_array($options)) {
+                        throw ValidationException::withMessages([
+                            "variantes.{$index}.options" => 'Les options doivent être un objet JSON valide.',
+                        ]);
+                    }
+                } elseif (! is_array($options) && $options !== null) {
+                    throw ValidationException::withMessages([
+                        "variantes.{$index}.options" => 'Les options doivent être un objet JSON valide.',
+                    ]);
+                }
+
+                $supplierVariantId = isset($donnees['supplier_variant_id'])
+                    ? trim((string) $donnees['supplier_variant_id'])
+                    : '';
+                $supplierCost = ($donnees['supplier_cost'] ?? null) === ''
+                    ? null
+                    : ($donnees['supplier_cost'] ?? null);
+                $supplierCostCurrency = strtoupper(trim((string) ($donnees['supplier_cost_currency'] ?? '')));
+
+                if ($supplierCost !== null && (float) $supplierCost < 0) {
+                    throw ValidationException::withMessages([
+                        "variantes.{$index}.supplier_cost" => 'Le coût fournisseur ne peut pas être négatif.',
+                    ]);
+                }
+
+                if ($supplierCost !== null && ! preg_match('/^[A-Z]{3}$/', $supplierCostCurrency)) {
+                    throw ValidationException::withMessages([
+                        "variantes.{$index}.supplier_cost_currency" => 'Indique un code devise à trois lettres pour ce coût fournisseur.',
+                    ]);
+                }
+
+                if ($supplierCost === null && $supplierCostCurrency !== '') {
+                    throw ValidationException::withMessages([
+                        "variantes.{$index}.supplier_cost_currency" => 'Un code devise ne peut être enregistré sans coût fournisseur.',
+                    ]);
+                }
+
                 $variante ??= $produitVerrouille->variantes()->make();
                 $variante->fill([
                     'nom' => $nom,
                     'sku' => $sku,
-                    'prix' => $donnees['prix'] ?? null,
+                    'prix' => $prixNormal,
+                    'prix_promotionnel' => $prixPromotionnel,
+                    'options' => $options,
+                    'supplier_variant_id' => $supplierVariantId === '' ? null : $supplierVariantId,
+                    'supplier_cost' => $supplierCost,
+                    'supplier_cost_currency' => $supplierCost === null ? null : $supplierCostCurrency,
                     'stock' => (int) $donnees['stock'],
                     'actif' => $actif,
                 ])->save();

@@ -27,6 +27,8 @@ class Produit extends Model
         'stock',
         'image',
         'sku_public',
+        'option_groups',
+        'personnalisation_active',
         'variante_publique',
         'couleur_publique',
         'taille_publique',
@@ -59,6 +61,8 @@ class Produit extends Model
         'cj_stock' => 'integer',
         'images_publiques' => 'array',
         'specifications' => 'array',
+        'option_groups' => 'array',
+        'personnalisation_active' => 'boolean',
         'mis_en_avant' => 'boolean',
         'actif' => 'boolean',
         'express_enabled' => 'boolean',
@@ -222,15 +226,13 @@ class Produit extends Model
     public function startingPrice(): float
     {
         if (! $this->hasActiveVariants()) {
-            return (float) $this->prix;
+            return (float) $this->prix_actuel;
         }
 
         $pricesInCents = $this->variantesActives
-            ->map(fn (ProduitVariante $variant): int => (int) round(
-                (float) ($variant->prix ?? $this->prix) * 100
-            ));
+            ->map(fn (ProduitVariante $variant): int => $variant->effectivePriceCents((float) $this->prix_actuel));
 
-        return ($pricesInCents->min() ?? (int) round((float) $this->prix * 100)) / 100;
+        return ($pricesInCents->min() ?? (int) round((float) $this->prix_actuel * 100)) / 100;
     }
 
     public function getPrixActuelAttribute(): string
