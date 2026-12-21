@@ -2,7 +2,10 @@
 
 namespace Tests\Feature;
 
+use App\Services\PublicImageUrl;
 use Aws\Command;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\URL;
 use Tests\TestCase;
 
 class PublicStorageConfigurationTest extends TestCase
@@ -103,6 +106,25 @@ class PublicStorageConfigurationTest extends TestCase
         $privateDisk['options']['before_upload']($command);
 
         $this->assertFalse($command->hasParam('ACL'));
+    }
+
+    public function test_local_public_image_url_uses_current_request_origin_and_requires_an_existing_file(): void
+    {
+        Storage::fake('public');
+        Storage::disk('public')->put('products/front image.png', 'test-image');
+        URL::forceRootUrl('http://127.0.0.1:8000');
+
+        try {
+            $resolver = app(PublicImageUrl::class);
+
+            $this->assertSame(
+                'http://127.0.0.1:8000/storage/products/front%20image.png',
+                $resolver->resolve('products/front image.png')
+            );
+            $this->assertNull($resolver->resolve('products/missing.png'));
+        } finally {
+            URL::forceRootUrl(null);
+        }
     }
 
     /**

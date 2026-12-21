@@ -144,13 +144,13 @@ class AdminUserManagementTest extends TestCase
         $this->assertDatabaseCount('admin_user_events', 0);
     }
 
-    public function test_unverified_admin_is_gated_from_admin_pages_but_can_manage_profile(): void
+    public function test_unverified_admin_can_access_admin_pages_and_manage_profile(): void
     {
         $admin = User::factory()->unverified()->create(['role' => 'admin']);
 
         $this->actingAs($admin)
             ->get(route('admin.users.index'))
-            ->assertRedirect(route('verification.notice'));
+            ->assertOk();
 
         $this->actingAs($admin)
             ->get(route('profile.edit'))

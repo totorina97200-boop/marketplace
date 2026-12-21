@@ -23,7 +23,11 @@
                 Si tu n'as pas reçu le message, tu peux demander un nouvel envoi.
             </p>
 
-            @if (session('status') == 'verification-link-sent')
+            @if (in_array(config('mail.default'), ['array', 'log'], true))
+                <div class="mb-5 rounded-lg border border-amber-700 bg-amber-950 p-4 text-sm text-amber-100" role="alert">
+                    L’envoi réel des courriels n’est pas configuré sur cette instance. Le mailer actuel ne remet pas les messages dans une boîte de réception. L’administration doit configurer un transport SMTP ou un fournisseur de courriel, puis tu pourras demander un nouveau lien.
+                </div>
+            @elseif (session('status') == 'verification-link-sent')
                 <div class="mb-5 p-4 rounded-lg bg-green-50 text-green-700 text-sm">
                     Un nouveau lien de vérification vient d'être envoyé à ton adresse email.
                 </div>

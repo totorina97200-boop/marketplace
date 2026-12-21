@@ -258,16 +258,24 @@ class LegalCenterTest extends TestCase
 
         $this->get(route('accueil'))
             ->assertOk()
+            ->assertSee('class="footer-legal-links"', false)
+            ->assertSee('href="'.route('legal.index').'"', false)
+            ->assertSee('href="'.route('legal.data-requests.create').'"', false)
+            ->assertSee('href="'.route('preferences.cookies').'"', false)
             ->assertSee(route('legal.show', $published->slug), false)
             ->assertSee($published->title)
             ->assertDontSee($draft->title)
             ->assertDontSee($future->title);
         $this->get('/register')
             ->assertOk()
+            ->assertSee('class="ma-footer-links', false)
             ->assertSee(route('legal.show', $published->slug), false)
             ->assertDontSee($draft->title);
         $this->get(route('legal.index'))
             ->assertOk()
+            ->assertSee('class="ma-footer-links"', false)
+            ->assertSee('href="'.route('legal.data-requests.create').'"', false)
+            ->assertSee('href="'.route('preferences.cookies').'"', false)
             ->assertSee($published->title)
             ->assertDontSee($draft->title)
             ->assertDontSee($future->title);

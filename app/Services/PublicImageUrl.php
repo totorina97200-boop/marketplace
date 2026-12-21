@@ -50,11 +50,14 @@ class PublicImageUrl
 
         $disk = Storage::disk('public');
 
-        if (
-            config('filesystems.disks.public.driver') === 'local' &&
-            ! $disk->exists($path)
-        ) {
-            return null;
+        if (config('filesystems.disks.public.driver') === 'local') {
+            if (! $disk->exists($path)) {
+                return null;
+            }
+
+            $encodedPath = implode('/', array_map('rawurlencode', explode('/', $path)));
+
+            return url('/storage/'.$encodedPath);
         }
 
         return $disk->url($path);

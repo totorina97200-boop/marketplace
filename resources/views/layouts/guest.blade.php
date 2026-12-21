@@ -63,6 +63,37 @@
             accent-color: #bd984e;
         }
 
+        .ma-guest-page .ma-footer-links {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            gap: 10px;
+            max-width: 48rem;
+            margin: 1rem auto 0;
+        }
+
+        .ma-guest-page .ma-footer-links a {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            min-height: 40px;
+            max-width: 100%;
+            padding: 8px 14px;
+            border: 1px solid #55452e;
+            border-radius: 9999px;
+            background: #161616;
+            color: #bd984e !important;
+            text-align: center;
+            text-decoration: none;
+            overflow-wrap: anywhere;
+        }
+
+        @media (max-width: 640px) {
+            .ma-guest-page .ma-footer-links a {
+                flex: 1 1 100%;
+            }
+        }
+
         .ma-guest-page button[type="submit"] {
             background: #bd984e !important;
             color: #111111 !important;
@@ -124,7 +155,7 @@
         <p class="text-xs mt-6">
             © {{ date('Y') }} {{ config('app.name') }}. Tous droits réservés.
         </p>
-        <nav class="mt-4 flex flex-wrap justify-center gap-4 text-xs" aria-label="Documents juridiques publiés">
+        <nav class="ma-footer-links text-xs" aria-label="Documents juridiques publiés">
             @foreach($publishedLegalDocuments as $legalDocument)
                 <a href="{{ route('legal.show', $legalDocument->slug) }}">{{ $legalDocument->title }}</a>
             @endforeach

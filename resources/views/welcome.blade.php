@@ -705,12 +705,52 @@
             font-size: 12px;
         }
 
+        .footer-legal-links {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            gap: 12px;
+            max-width: 64rem;
+            margin: 20px auto 0;
+        }
+
+        .footer-legal-links a {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            min-height: 44px;
+            max-width: 100%;
+            padding: 10px 16px;
+            border: 1px solid #55452e;
+            border-radius: 9999px;
+            background: #161616;
+            color: #bd984e !important;
+            font-size: 13px;
+            text-align: center;
+            text-decoration: none;
+            overflow-wrap: anywhere;
+            transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+        }
+
+        .footer-legal-links a:hover,
+        .footer-legal-links a:focus-visible {
+            border-color: #bd984e;
+            background: #292116;
+            color: #d6b36a !important;
+        }
+
         .footer-bottom {
             border-top: 1px solid #ffffff20;
             margin-top: 30px;
             padding-top: 20px;
             color: #888888;
             font-size: 10px;
+        }
+
+        @media (max-width: 640px) {
+            .footer-legal-links a {
+                flex: 1 1 100%;
+            }
         }
 
         /* TABLETTE ET MOBILE */
@@ -1849,7 +1889,7 @@
         </p>
 
         <a href="{{ route('contact.show') }}" class="footer-contact">Nous contacter</a>
-        <nav class="mt-4 flex flex-wrap justify-center gap-4 text-sm">
+        <nav class="footer-legal-links" aria-label="Informations juridiques">
             <a href="{{ route('legal.index') }}">Informations juridiques</a>
             @foreach($publishedLegalDocuments as $legalDocument)
                 <a href="{{ route('legal.show', $legalDocument->slug) }}">{{ $legalDocument->title }}</a>
